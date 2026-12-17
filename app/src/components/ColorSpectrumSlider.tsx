@@ -1,24 +1,16 @@
 'use client';
 
 import React from 'react';
+import { EXPLORE_COLORS } from '@/lib/exploreColors';
 
 interface ColorSpectrumSliderProps {
   onColorSelect: (hex: string | null) => void;
   selectedColor: string | null;
 }
 
-const SPECTRUM_COLORS = [
+const SPECTRUM_COLORS: { label: string; hex: string | null }[] = [
   { label: 'All', hex: null },
-  { label: 'Red', hex: '#dc2626' },
-  { label: 'Orange', hex: '#ea580c' },
-  { label: 'Amber/Yellow', hex: '#d97706' },
-  { label: 'Green', hex: '#16a34a' },
-  { label: 'Teal/Cyan', hex: '#0d9488' },
-  { label: 'Blue', hex: '#2563eb' },
-  { label: 'Indigo/Purple', hex: '#7c3aed' },
-  { label: 'Pink/Magenta', hex: '#db2777' },
-  { label: 'Monochrome', hex: '#18181b' },
-  { label: 'Neutral/White', hex: '#f8fafc' },
+  ...EXPLORE_COLORS.map(({ label, hex }) => ({ label, hex })),
 ];
 
 export const ColorSpectrumSlider: React.FC<ColorSpectrumSliderProps> = ({
