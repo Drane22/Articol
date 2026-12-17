@@ -1,0 +1,2 @@
+# Albums to keep out of the catalog (for example AI-generated covers).
+# One per line: deezer:<album id> or itunes:<collection id>. Text after # is ignored.
