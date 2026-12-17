@@ -5,21 +5,25 @@
 
 Articol is a visual album discovery platform that treats album artwork as a first-class aesthetic object. Rather than relying solely on artist genre tags or textual metadata, Articol analyzes composition, color palettes, spatial layouts, illustration styles, textures, and visual complexity to surface records that share an artistic sensibility.
 
+The catalog is fixed: an offline pipeline selects well-known albums (about 10% OPM), analyzes every cover, precomputes recommendations and lenses, and loads the result into Neon Postgres. The site only reads it.
+
 ---
 
 ## Features
 
 ### 🎨 Multimodal Visual Similarity Engine
-- **512-Dimension CLIP Embeddings**: Uses normalized `clip-vit-base-patch32` visual embeddings for deep semantic and artistic style matching.
-- **CIELAB Color Palette Math**: Extracts 5 dominant colors per artwork, calculating perceptual similarity using CIEDE2000 and Earth Mover's Distance (EMD).
+- **CLIP cover similarity**: Each cover gets a 512-dimension OpenCLIP `ViT-B-32` (`laion2b_s34b_b79k`) embedding, computed locally by the pipeline and calibrated against the catalog's own similarity range.
+- **CIELAB Color Palette Math**: Extracts up to 10 dominant colors per artwork and compares palettes with CIEDE2000 perceptual color difference.
 - **Spatial Layout & Composition**: Evaluates subject centroid (X/Y coordinates), symmetry, negative space, and foreground/background ratios.
 - **Typography & Complexity**: Measures typographic coverage, edge density, image entropy, and analog grain.
 
 ### 🎚️ 3 User-Selectable Ranking Modes
-- **Art Style** (`α = 0.92`): Visual resemblance is overwhelmingly prioritized.
-- **Balanced** (`α = 0.72`): Visual resemblance primary with musical relationship context.
-- **Music Relation** (`α = 0.40`): Musical connections balanced against visual match.
-- **MMR Reranking**: Maximum Marginal Relevance (`λ = 0.80`) prevents visual duplicates and near-identical reissues.
+- **Art Style**: Visual resemblance only. Palette (0.40), CLIP (0.20), visual descriptor (0.12), medium (0.12), layout (0.08), and typography (0.08).
+- **Balanced**: Visual resemblance with musical context, under a lower visual weighting.
+- **Music Relation**: Artist, genre, and release-era evidence, with artwork shown for context.
+- **MMR Reranking**: Maximum Marginal Relevance (λ = 0.82, 0.80, and 0.85 by mode) keeps near-identical covers and reissues out of the same list.
+
+Recommendations are precomputed for every catalog album, 18 per mode.
 
 ### 🖼️ Generative Palette Art & Share Studio
 - **Generative Palette Editions**: Transform album color palettes into algorithmic visual art across 5 distinct styles:
@@ -32,10 +36,10 @@ Articol is a visual album discovery platform that treats album artwork as a firs
   - **Portrait Card** (1080 × 1350, 4:5): Optimized for Instagram and mobile image sharing with native Web Share API support and local download fallback.
   - **Social Link Preview** (1200 × 630): Open Graph and Twitter-compatible cards with embedded palette legends.
 
-### 🌐 Live Discovery & Curated Archive
-- **iTunes Search & Lookup**: Live server-side iTunes search proxy with country storefront support (`PH` default).
-- **Digital Cover Archive (Explore Mode)**: Dynamic color spectrum slider, decade filters, and visual attribute tags.
-- **Curated Collections**: Browse collections such as *Quiet Minimalism*, *Red and Black*, *Dreamlike Portraits*, *Hand-Drawn Worlds*, *Brutalist Type*, *Analog Grain*, *Soft Pastels*, *Dark Monochrome*, and *Maximalist Collage*.
+### 🌐 Catalog Search & Explore
+- **Catalog Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both. Store links follow the selected country storefront (`PH` default).
+- **Curated Visual Lenses**: 15 lenses scored offline by CLIP, such as *Quiet Minimalism*, *Analog Grain*, *Stage & Spotlight*, *Open Landscapes*, and *Flora & Fauna*. Each card previews its first covers and member count.
+- **Explore Filters**: A lens combines with the color spectrum slider and a decade filter. The selection lives in the URL (`/explore?lens=analog-grain&decade=1970`), so it can be shared.
 - **Saved References**: Client-side saved albums archive stored in `localStorage`.
 
 ---
@@ -46,10 +50,11 @@ Articol is a visual album discovery platform that treats album artwork as a firs
 |---|---|
 | **Framework** | Next.js 15+ (App Router, TypeScript) |
 | **Styling** | Tailwind CSS v4 + Vanilla CSS Custom Properties |
-| **Database & Vectors** | PostgreSQL with `pgvector` extension via Supabase |
-| **Image & Feature Processing** | `sharp`, `@xenova/transformers` (CLIP), `colorthief`, CIELAB color math |
+| **Database** | Neon Postgres with `pgvector` and `pg_trgm`, read through `@neondatabase/serverless` |
+| **Catalog Pipeline** | Node.js stages with a SQLite work store, `sharp`, and OpenCLIP (Python, CPU) |
+| **Sources** | Deezer, MusicBrainz, ListenBrainz, and iTunes (offline only) |
 | **Icons & UI** | `lucide-react`, Focus/Scroll management |
-| **Testing** | `vitest` |
+| **Testing** | `vitest`, with PGlite for database tests |
 
 ---
 
@@ -60,33 +65,36 @@ Articol/
 ├── app/
 │   ├── app/                    # Next.js App Router (pages, layouts, API routes)
 │   │   ├── album/[id]/         # Album detail page & dynamic share routes
-│   │   ├── api/                # Search, similar, discover, & proxy APIs
-│   │   ├── explore/            # Explore feed & spectrum filters
+│   │   ├── api/                # Album, similar, discover, lenses, search & proxy APIs
+│   │   ├── explore/            # Explore lenses, color and decade filters
 │   │   └── saved/              # Saved records archive
-│   ├── db/
-│   │   └── schema.sql          # PostgreSQL + pgvector schema & migration
+│   ├── pipeline/               # Offline catalog pipeline (see below)
+│   │   ├── stages/             # discover → … → rank, and load
+│   │   ├── clip/embed.py       # Local OpenCLIP encoder
+│   │   └── lenses.json         # Curated lens prompts and conditions
 │   ├── public/                 # Static assets & icons
 │   ├── scripts/
-│   │   ├── populate-catalog.mjs # Resumable catalog population worker
-│   │   ├── cleanup-artwork.mjs  # Local cache cleanup utility
-│   │   └── index_catalog.py    # Python CLI for offline indexing
+│   │   └── cleanup-artwork.mjs # Local cache cleanup utility
 │   ├── src/
 │   │   ├── components/         # React UI components & dialogs
-│   │   ├── data/               # Seed catalog fallback dataset
-│   │   ├── lib/                # Visual engine, palette math, iTunes client
+│   │   ├── lib/                # Catalog reads (db.ts), visual engine, palette math
 │   │   └── styles/             # Global stylesheets & design tokens
 │   └── tests/                  # Vitest unit & integration test suite
+├── docs/superpowers/specs/     # Design specs
 ├── .gitignore
 └── README.md
 ```
+
+The Supabase files (`app/db/`, `scripts/populate-catalog.mjs`, `scripts/index_catalog.py`) belong to the previous catalog and are removed after the switch to Neon.
 
 ---
 
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18.18+ or 20+
-- npm, pnpm, or yarn
+- Node.js 22.13+ (the pipeline uses the built-in `node:sqlite`)
+- npm
+- For the pipeline's CLIP stage only: Python 3.12
 
 ### 1. Install Dependencies
 ```bash
@@ -103,16 +111,17 @@ cp .env.example .env.local
 
 *(On Windows PowerShell: `Copy-Item .env.example .env.local`)*
 
-Set the required environment keys in `app/.env.local`:
+Set the catalog connection in `app/.env.local`:
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
-SUPABASE_SECRET_KEY=your-service-role-secret-key
-INDEXING_SECRET=your-indexing-secret
-DEFAULT_STOREFRONT=PH
+# Read-only role the site uses (also set this one in Vercel)
+CATALOG_DATABASE_URL=postgresql://articol_reader:<password>@<host>/neondb?sslmode=require
+
+# Pipeline loader only: owner role. Never deploy it.
+NEON_OWNER_DATABASE_URL=postgresql://neondb_owner:<password>@<host>/neondb?sslmode=verify-full
+NEON_READER_ROLE=articol_reader
 ```
 
-> **Note**: If Supabase credentials are not provided, Articol automatically falls back to its built-in pre-seeded visual catalog with full offline search and similarity support.
+For local work without Neon, `CATALOG_DATABASE_URL=pglite:<dir>` serves a PGlite copy made by `--stages=load --db=pglite` (development only).
 
 ### 3. Run the Development Server
 ```bash
@@ -127,34 +136,37 @@ npm test
 
 ---
 
-## Database Setup & Catalog Population
+## Catalog Pipeline & Neon
 
-### Database Migration
-Execute `app/db/schema.sql` in your Supabase SQL editor or PostgreSQL database. This sets up:
-- The `pgvector` extension
-- The `albums` table with 512-dimension vector columns (`artwork_embedding`)
-- The `similarity_cache` table for precomputed nearest neighbors
-- Cosine distance indexes (`ivfflat` / HNSW)
+The catalog is built offline by `app/pipeline/run.mjs`. Every stage checkpoints into `pipeline/.work/run-<target>/catalog.sqlite`, so rerunning the same command resumes where it stopped.
 
-### Bulk Catalog Population
-Populate the database with visual embeddings and color metadata using the resumable local worker:
+| Stage | What it does |
+|---|---|
+| `discover` | Finds well-known artists: seeds from Deezer charts and genres and ListenBrainz top artists, then Deezer's related-artist graph; OPM artists from MusicBrainz (country `PH`) |
+| `enrich` | Confirms artist identity and nationality on MusicBrainz, and collects ListenBrainz album popularity with original release dates |
+| `popularity` | Keeps studio albums, collapses deluxe and remaster editions, scores them (French and Belgian Deezer fans are divided by 6), and selects the catalog with a per-artist cap |
+| `resolve` | Matches each album to iTunes by UPC, then by search; the rest stay Deezer-only |
+| `artwork` | Downloads 600×600 covers (iTunes first, Deezer as fallback) |
+| `features` | Extracts palettes, visual features, and color families |
+| `clip` | Encodes covers and lens prompts with OpenCLIP (needs the Python venv) |
+| `lenses` | Scores lens membership from `lenses.json` |
+| `rank` | Precomputes 18 recommendations per mode for every album |
+| `report` | Writes `report.json` and HTML contact sheets for review |
+| `load` | Loads the catalog into Postgres; runs only when named |
 
 ```bash
 cd app
-npm run catalog:populate -- --target-albums=2000 --target-cache=5000
+node pipeline/run.mjs --target=300                          # dry run
+node pipeline/run.mjs --target=15000                        # full catalog (about 12–14 hours)
+node pipeline/run.mjs --target=15000 --stages=load --db=pglite   # local load rehearsal
+node pipeline/run.mjs --target=15000 --stages=load          # load into Neon
 ```
 
-The worker fetches album artwork in-memory, extracts visual embeddings and palettes, and uploads the numeric vectors to Supabase without saving temporary image files to disk.
+**CLIP setup** (once): `python -m venv pipeline/.venv`, then install `torch` from the CPU wheel index plus `open_clip_torch`, `pillow`, and `numpy` into that venv.
 
-Discovery browsing is read-only: it no longer populates or analyzes albums during
-page loads. Use the population worker or authenticated indexing endpoint to add
-verified artwork. `/api/discover` returns 48 covers by default (`limit` up to 96),
-with `count` and `nextOffset` for pagination; Explore provides a Load more button.
-Forced similarity rebuilds (`rebuild=1`) require the `INDEXING_SECRET` bearer
-credential, which the worker already supplies.
+**Loading.** The loader builds a `catalog_next` schema, then swaps it in as `catalog` in one transaction and grants read access to `articol_reader`. A failed load leaves the live catalog untouched. The schema holds `albums`, `lenses`, `album_lenses`, `album_recommendations`, and `catalog_info`. The 15,000-album catalog is about 125 MB, within Neon's free tier.
 
-See [Supabase maintenance](app/db/MAINTENANCE.md) for read-only usage diagnostics
-and the optional migration for bounded cleanup of obsolete cache versions.
+Because the catalog only changes on a reload, API responses are cached by the CDN for a day. Redeploy (or purge the cache) after a reload.
 
 ---
 
@@ -162,14 +174,16 @@ and the optional migration for bounded cleanup of obsolete cache versions.
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/api/search` | `GET` | iTunes search proxy (`?q={query}&country={country}&limit={limit}`) |
-| `/api/albums/{id}` | `GET` | Retrieve album metadata and track listing |
-| `/api/albums/{id}/similar` | `GET` | Visual similarity recommendation engine (`?mode=art_style\|balanced\|music_relation`) |
-| `/api/albums/{id}/related` | `GET` | Musical relationship and genre-context candidate pool |
-| `/api/discover` | `GET` | Explore feed filtered by collection, color spectrum, or decade |
-| `/api/proxy-image` | `GET` | Cached image proxy for CORS-safe canvas manipulation |
+| `/api/search` | `GET` | Catalog search (`?q={query}&scope=all\|title\|artist&limit={limit}`) |
+| `/api/albums/{id}` | `GET` | One catalog album (`?country={storefront}`); 404 outside the catalog |
+| `/api/albums/{id}/similar` | `GET` | Precomputed recommendations in all three modes (`?mode=art_style\|balanced\|music_relation&limit={≤18}`) |
+| `/api/discover` | `GET` | Explore page (`?lens=&color=&decade=&limit=&offset=`), or `?featured=true` for six random popular covers |
+| `/api/lenses` | `GET` | Visible lenses with member counts and preview covers |
+| `/api/proxy-image` | `GET` | Image proxy for CORS-safe canvas work (Apple and Deezer CDNs) |
 | `/album/{id}/share-image` | `GET` | Dynamic portrait card (1080x1350) and generative palette art endpoint |
 | `/album/{id}/opengraph-image` | `GET` | Open Graph social card preview (1200x630) |
+
+Album ids are iTunes collection ids, or negative Deezer ids for albums iTunes does not carry.
 
 ---
 
