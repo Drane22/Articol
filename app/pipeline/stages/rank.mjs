@@ -11,11 +11,16 @@
 // the results match what the runtime would compute. Deezer related-artist
 // rank stands in for the old Last.fm artist similarity.
 //
+// Ranking runs on worker threads (--rank-workers, default cores − 2, max 8)
+// and saves each batch as it finishes, so a rerun resumes.
+//
 // Writes `recommendations` (one compact JSON row per album) and
 // `recommendations.html` for QA.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { createJiti } from 'jiti';
 import { deezerList } from '../lib/sources.mjs';
@@ -140,6 +145,9 @@ async function fetchRelated(store, artistIds) {
     done += 1;
     if (done % 200 === 0) log(`related ${done}/${pending.length}`);
   }
+}
+
+function readRelated(store) {
   const lists = new Map();
   for (const row of store.all('SELECT artist_deezer_id, related_deezer_id FROM artist_related ORDER BY artist_deezer_id, rank')) {
     if (!lists.has(row.artist_deezer_id)) lists.set(row.artist_deezer_id, []);
@@ -164,7 +172,17 @@ export function compactResult(result) {
   };
 }
 
-export async function rank(store, plan) {
+/** Default worker threads for ranking: leave two cores for the system. */
+export function defaultRankWorkers(cores = os.availableParallelism()) {
+  return Math.max(1, Math.min(8, cores - 2));
+}
+
+/**
+ * Everything `rankAlbum` needs, read from the store without network calls.
+ * The main thread and every worker build it the same way; `order` (catalog
+ * deezer ids) pins the row order so indices mean the same album everywhere.
+ */
+export async function prepareRankInputs(store, plan, order = null) {
   const jiti = createJiti(import.meta.url);
   const engine = await jiti.import(path.join(SRC_LIB, 'visualEngine.ts'));
   const { VERIFIED_VISUAL_ANALYSIS_VERSION: version } = await jiti.import(path.join(SRC_LIB, 'visualValidation.ts'));
@@ -176,9 +194,12 @@ export async function rank(store, plan) {
   const featureRows = new Map(store.all('SELECT * FROM features WHERE reliable = 1').map((row) => [row.deezer_id, row]));
   const clipRows = new Map(store.all('SELECT deezer_id, embedding FROM clip_images WHERE model = ?', CLIP_MODEL_ID)
     .map((row) => [row.deezer_id, row.embedding]));
-  const catalog = finalCatalog(store, plan).all.filter((row) => featureRows.has(row.deezer_id) && clipRows.has(row.deezer_id));
-  if (!catalog.length) throw new Error('No albums with features and CLIP vectors: run features and clip first.');
-  log(`${catalog.length} albums with reliable features and CLIP vectors.`);
+  let catalog = finalCatalog(store, plan).all.filter((row) => featureRows.has(row.deezer_id) && clipRows.has(row.deezer_id));
+  if (order) {
+    const byId = new Map(catalog.map((row) => [row.deezer_id, row]));
+    catalog = order.map((id) => byId.get(id));
+    if (catalog.some((row) => !row)) throw new Error('The catalog changed while ranking: rerun the rank stage.');
+  }
 
   const clipVectors = catalog.map((row) => decodeDescriptor(clipRows.get(row.deezer_id)));
   const albums = catalog.map((row, index) => {
@@ -187,8 +208,6 @@ export async function rank(store, plan) {
     // CLIP joins the art_style and balanced scores (calibrated in visualEngine).
     return { ...album, clipEmbedding: Array.from(clipVectors[index]), clipModel: CLIP_MODEL_ID };
   });
-  const clipPacked = packVectors(clipVectors, 512);
-  const descriptorPacked = packVectors(albums.map((album) => album.embedding), 512);
 
   const artistOf = catalog.map((row) => row.artist_deezer_id);
   const rowsByArtist = new Map();
@@ -196,46 +215,144 @@ export async function rank(store, plan) {
     if (!rowsByArtist.has(artist)) rowsByArtist.set(artist, []);
     rowsByArtist.get(artist).push(index);
   });
-  const relatedLists = await fetchRelated(store, [...rowsByArtist.keys()]);
-  const artistScores = relatedArtistScores(relatedLists);
+
+  return {
+    engine,
+    algorithmVersion,
+    catalog,
+    albums,
+    clipPacked: packVectors(clipVectors, 512),
+    descriptorPacked: packVectors(albums.map((album) => album.embedding), 512),
+    artistOf,
+    rowsByArtist,
+    artistScores: relatedArtistScores(readRelated(store)),
+  };
+}
+
+/** Ranks one album: builds its candidate pool and returns the compact tiers
+ * and the pool size. Pure, so any thread computes the same result. */
+export function rankAlbum(inputs, index) {
+  const { engine, albums, clipPacked, descriptorPacked, artistOf, rowsByArtist, artistScores } = inputs;
+  const pool = new Set([
+    ...nearestRows(clipPacked, 512, index, CLIP_NEIGHBOURS),
+    ...nearestRows(descriptorPacked, 512, index, DESCRIPTOR_NEIGHBOURS),
+    ...(rowsByArtist.get(artistOf[index]) || []),
+  ]);
+  const musicScores = {};
+  for (const [candidateArtist, rows] of rowsByArtist) {
+    const score = artistScores.get(`${artistOf[index]}:${candidateArtist}`);
+    if (!score) continue;
+    for (const row of rows) {
+      pool.add(row);
+      musicScores[albums[row].itunesCollectionId] = score;
+    }
+  }
+  pool.delete(index);
+  const tiers = engine.rankDistinctRecommendationTiers(albums[index], [...pool].map((row) => albums[row]), musicScores, RESULTS_PER_MODE);
+  return { compact: Object.fromEntries(MODES.map((mode) => [mode, tiers[mode].map(compactResult)])), poolSize: pool.size };
+}
+
+const BATCH = 25;
+
+/** Ranks `todo` (catalog indices) on `workers` threads, calling `save` with
+ * each finished batch as [index, compact, poolSize] tuples. */
+async function rankInWorkers(plan, inputs, todo, workers, save) {
+  const order = inputs.catalog.map((row) => row.deezer_id);
+  const batches = [];
+  for (let start = 0; start < todo.length; start += BATCH) batches.push(todo.slice(start, start + BATCH));
+  let next = 0;
+
+  await Promise.all(Array.from({ length: Math.min(workers, batches.length) }, () => new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./rankWorker.mjs', import.meta.url), {
+      workerData: { workDir: plan.workDir, plan, order },
+    });
+    const sendNext = () => {
+      if (next >= batches.length) {
+        worker.postMessage({ done: true });
+        return;
+      }
+      worker.postMessage({ batch: batches[next] });
+      next += 1;
+    };
+    worker.on('message', (message) => {
+      if (message.ready) return sendNext();
+      if (message.results) {
+        save(message.results);
+        sendNext();
+      }
+    });
+    worker.on('error', reject);
+    worker.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`rank worker exited with code ${code}`))));
+  })));
+}
+
+export async function rank(store, plan) {
+  // Network first (Deezer related artists), so workers only read the store.
+  const artistIds = [...new Set(finalCatalog(store, plan).all.map((row) => row.artist_deezer_id))];
+  await fetchRelated(store, artistIds);
+
+  const inputs = await prepareRankInputs(store, plan);
+  const { catalog, albums, algorithmVersion } = inputs;
+  if (!catalog.length) throw new Error('No albums with features and CLIP vectors: run features and clip first.');
+  log(`${catalog.length} albums with reliable features and CLIP vectors.`);
+
+  // Resumable: keep this version's rows for albums still in the catalog.
+  const inCatalog = new Set(catalog.map((row) => row.deezer_id));
+  const stale = store.all('SELECT deezer_id, version FROM recommendations')
+    .filter((row) => row.version !== algorithmVersion || !inCatalog.has(row.deezer_id));
+  if (stale.length) {
+    store.transaction(() => stale.forEach((row) => store.run('DELETE FROM recommendations WHERE deezer_id = ?', row.deezer_id)));
+  }
+  const done = new Set(store.all('SELECT deezer_id FROM recommendations').map((row) => row.deezer_id));
+  const todo = catalog.map((row, index) => (done.has(row.deezer_id) ? -1 : index)).filter((index) => index >= 0);
+
+  const workers = Math.min(plan.rankWorkers ?? defaultRankWorkers(), Math.max(1, Math.ceil(todo.length / BATCH)));
+  log(`${done.size} already ranked; ranking ${todo.length} on ${workers} thread${workers === 1 ? '' : 's'}.`);
 
   const started = Date.now();
-  const stats = Object.fromEntries(MODES.map((mode) => [mode, { counts: [], scores: [] }]));
   const pools = [];
-  store.transaction(() => {
-    store.run('DELETE FROM recommendations');
-    for (let index = 0; index < albums.length; index += 1) {
-      const pool = new Set([
-        ...nearestRows(clipPacked, 512, index, CLIP_NEIGHBOURS),
-        ...nearestRows(descriptorPacked, 512, index, DESCRIPTOR_NEIGHBOURS),
-        ...(rowsByArtist.get(artistOf[index]) || []),
-      ]);
-      const musicScores = {};
-      for (const [candidateArtist, rows] of rowsByArtist) {
-        const score = artistScores.get(`${artistOf[index]}:${candidateArtist}`);
-        if (!score) continue;
-        for (const row of rows) {
-          pool.add(row);
-          musicScores[albums[row].itunesCollectionId] = score;
-        }
+  let ranked = 0;
+  const save = (results) => {
+    store.transaction(() => {
+      for (const [index, compact, poolSize] of results) {
+        store.run('INSERT OR REPLACE INTO recommendations(deezer_id, album_id, version, tiers) VALUES (?, ?, ?, ?)',
+          catalog[index].deezer_id, catalogAlbumId(catalog[index]), algorithmVersion, JSON.stringify(compact));
+        pools.push(poolSize);
       }
-      pool.delete(index);
-      pools.push(pool.size);
-
-      const tiers = engine.rankDistinctRecommendationTiers(albums[index], [...pool].map((row) => albums[row]), musicScores, RESULTS_PER_MODE);
-      const compact = Object.fromEntries(MODES.map((mode) => [mode, tiers[mode].map(compactResult)]));
-      for (const mode of MODES) {
-        stats[mode].counts.push(compact[mode].length);
-        stats[mode].scores.push(...compact[mode].map((item) => item.s));
-      }
-      store.run('INSERT INTO recommendations(deezer_id, album_id, version, tiers) VALUES (?, ?, ?, ?)',
-        catalog[index].deezer_id, catalogAlbumId(catalog[index]), algorithmVersion, JSON.stringify(compact));
-      if ((index + 1) % 500 === 0) log(`${index + 1}/${albums.length} ranked (${Math.round((Date.now() - started) / 1000)} s)`);
+    });
+    const before = ranked;
+    ranked += results.length;
+    if (Math.floor(ranked / 500) > Math.floor(before / 500) || ranked === todo.length) {
+      const seconds = (Date.now() - started) / 1000;
+      const eta = ranked < todo.length ? `, about ${Math.round(((todo.length - ranked) * seconds) / ranked / 60)} min left` : '';
+      log(`${ranked}/${todo.length} ranked (${Math.round(seconds)} s${eta})`);
     }
-  });
+  };
+
+  if (workers <= 1) {
+    for (let start = 0; start < todo.length; start += BATCH) {
+      save(todo.slice(start, start + BATCH).map((index) => {
+        const { compact, poolSize } = rankAlbum(inputs, index);
+        return [index, compact, poolSize];
+      }));
+    }
+  } else if (todo.length) {
+    await rankInWorkers(plan, inputs, todo, workers, save);
+  }
 
   const seconds = (Date.now() - started) / 1000;
-  log(`Ranked ${albums.length} albums in ${seconds.toFixed(0)} s; candidate pool avg ${Math.round(pools.reduce((a, b) => a + b, 0) / pools.length)}.`);
+  const poolAvg = pools.length ? Math.round(pools.reduce((a, b) => a + b, 0) / pools.length) : 0;
+  log(`Ranked ${todo.length} albums in ${seconds.toFixed(0)} s${pools.length ? `; candidate pool avg ${poolAvg}` : ''}.`);
+
+  // Statistics cover every stored row, including ones from earlier runs.
+  const stats = Object.fromEntries(MODES.map((mode) => [mode, { counts: [], scores: [] }]));
+  for (const row of store.all('SELECT tiers FROM recommendations')) {
+    const compact = JSON.parse(row.tiers);
+    for (const mode of MODES) {
+      stats[mode].counts.push((compact[mode] || []).length);
+      stats[mode].scores.push(...(compact[mode] || []).map((item) => item.s));
+    }
+  }
   const summary = {};
   for (const mode of MODES) {
     const counts = stats[mode].counts;
@@ -253,7 +370,7 @@ export async function rank(store, plan) {
     };
     log(`${mode.padEnd(15)} none ${summary[mode].albumsWithNone}, 1-5 ${summary[mode].with1to5}, 6-11 ${summary[mode].with6to11}, 12-17 ${summary[mode].with12to17}, 18 ${summary[mode].withFull18}; score p10/p50/p90 ${summary[mode].scoreP10}/${summary[mode].scoreP50}/${summary[mode].scoreP90}`);
   }
-  fs.writeFileSync(path.join(plan.workDir, 'rank-summary.json'), JSON.stringify({ algorithmVersion, seconds, summary }, null, 2));
+  fs.writeFileSync(path.join(plan.workDir, 'rank-summary.json'), JSON.stringify({ algorithmVersion, seconds, workers, poolAvg, summary }, null, 2));
   writeContactSheet(store, plan, catalog, albums);
 }
 

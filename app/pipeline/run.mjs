@@ -6,6 +6,7 @@
 //   node pipeline/run.mjs --target=300 --stages=resolve,artwork,report
 //   node pipeline/run.mjs --target=2000 --stages=load --db=pglite   # local load rehearsal
 //   node pipeline/run.mjs --target=15000 --stages=load              # load into Neon
+//   node pipeline/run.mjs --target=15000 --rank-workers=4           # fewer rank threads
 //
 // Every stage checkpoints into <work-dir>/catalog.sqlite, so rerunning the
 // same command resumes. Nothing here writes to the production database.
@@ -21,7 +22,7 @@ import { artwork } from './stages/artwork.mjs';
 import { features } from './stages/features.mjs';
 import { clip } from './stages/clip.mjs';
 import { lenses } from './stages/lenses.mjs';
-import { rank } from './stages/rank.mjs';
+import { defaultRankWorkers, rank } from './stages/rank.mjs';
 import { report } from './stages/report.mjs';
 import { load } from './stages/load.mjs';
 
@@ -73,6 +74,7 @@ function buildPlan(args) {
     upcBatchSize: clamp(Number(args['upc-batch']) || 50, 1, 150),
     searchFallback: args['no-search-fallback'] !== true,
     artworkConcurrency: clamp(Number(args.concurrency) || 8, 1, 16),
+    rankWorkers: clamp(Number(args['rank-workers']) || defaultRankWorkers(), 1, 32),
     workDir: path.resolve(String(args['work-dir'] || path.join(PIPELINE_DIR, '.work', `run-${target}`))),
     exclusionsFile: path.join(PIPELINE_DIR, 'excluded_ids.txt'),
     loadTarget: String(args.db || 'neon'),
