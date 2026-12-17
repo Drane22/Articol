@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { normalizeStorefront } from '@/lib/storefronts';
+import { getCatalogAlbum } from '@/lib/db';
+import { parseCatalogId } from '@/lib/catalogApi';
 import { getAbsoluteUrl, getAlbumShareImagePath, getAlbumSharePath } from '@/lib/share';
 
 export async function generateMetadata({
@@ -16,15 +18,14 @@ export async function generateMetadata({
   let artist = 'Articol';
 
   try {
-    const response = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&country=${country}`, {
-      next: { revalidate: 300 },
-    });
-    const data = await response.json();
-    const item = data.results?.find((result: { wrapperType?: string }) => result.wrapperType === 'collection') || data.results?.[0];
-    title = item?.collectionName || title;
-    artist = item?.artistName || artist;
+    const albumId = parseCatalogId(id);
+    const album = albumId === null ? null : await getCatalogAlbum(albumId);
+    if (album) {
+      title = album.title || title;
+      artist = album.artistName || artist;
+    }
   } catch {
-    // Keep the page metadata valid when the external catalog is unavailable.
+    // Keep the page metadata valid when the catalog is unavailable.
   }
 
   const pageTitle = `${title} — ${artist}`;

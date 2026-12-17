@@ -21,6 +21,19 @@ export function normalizeStorefront(value: string | null | undefined): string {
   return storefrontMap.has(code) ? code : 'PH';
 }
 
+/**
+ * Points an Apple Music album link at the selected storefront. The catalog
+ * stores one link per album; the storefront is its first path segment
+ * (`https://music.apple.com/ph/album/...`). Other links are returned as is.
+ */
+export function storeUrlForStorefront(storeUrl: string | undefined, storefront: string): string | undefined {
+  if (!storeUrl) return undefined;
+  return storeUrl.replace(
+    /^(https:\/\/(?:music|itunes)\.apple\.com\/)[a-z]{2}(?=\/)/i,
+    `$1${normalizeStorefront(storefront).toLowerCase()}`,
+  );
+}
+
 export function getStorefront(value: string | null | undefined): StorefrontOption {
   return storefrontMap.get(normalizeStorefront(value)) || STOREFRONTS[0];
 }

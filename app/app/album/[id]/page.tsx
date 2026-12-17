@@ -29,12 +29,6 @@ const ShareCardModal = dynamic(() => import('@/components/ShareCardModal').then(
 const WhyMatchModal = dynamic(() => import('@/components/WhyMatchModal').then(module => module.WhyMatchModal));
 const ArtworkFocusModal = dynamic(() => import('@/components/ArtworkFocusModal').then(module => module.ArtworkFocusModal));
 
-interface RelatedAlbumItem {
-  album: Album;
-  musicScore: number;
-  reason: string;
-}
-
 export default function AlbumDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const searchParams = useSearchParams();
@@ -42,10 +36,6 @@ export default function AlbumDetailPage({ params }: { params: Promise<{ id: stri
 
   const [album, setAlbum] = useState<Album | null>(null);
   const [recommendationTiers, setRecommendationTiers] = useState<RecommendationTiers>(EMPTY_TIERS);
-  const [isUnindexed, setIsUnindexed] = useState(false);
-  const [showRelatedFallback, setShowRelatedFallback] = useState(false);
-  const [relatedAlbums, setRelatedAlbums] = useState<RelatedAlbumItem[]>([]);
-  const [relatedError, setRelatedError] = useState<string | null>(null);
   const [mode, setMode] = useState<SearchMode>('art_style');
   const [isLoadingAlbum, setIsLoadingAlbum] = useState(true);
   const [isLoadingRecs, setIsLoadingRecs] = useState(true);
@@ -105,39 +95,12 @@ export default function AlbumDetailPage({ params }: { params: Promise<{ id: stri
     const controller = new AbortController();
     setIsLoadingRecs(true);
     setRecommendationError(null);
-    setIsUnindexed(false);
-    setShowRelatedFallback(false);
-    setRelatedError(null);
     setRecommendationTiers(EMPTY_TIERS);
-    setRelatedAlbums([]);
-
-    const loadRelatedFallback = async (reason: 'unindexed' | 'low-confidence') => {
-      if (reason === 'unindexed') setIsUnindexed(true);
-      else setShowRelatedFallback(true);
-
-      try {
-        const relatedResponse = await fetch(`/api/albums/${id}/related?country=${country}`, { signal: controller.signal });
-        const relatedData = await relatedResponse.json();
-        if (!relatedResponse.ok) throw new Error(relatedData.error || 'Related albums could not be loaded');
-        setRelatedAlbums(relatedData.results || []);
-      } catch (error: any) {
-        if (error?.name === 'AbortError') return;
-        console.error('Failed to load related albums:', error);
-        setRelatedError('Related albums are temporarily unavailable.');
-      } finally {
-        setIsLoadingRecs(false);
-      }
-    };
 
     const loadRecommendations = async () => {
       try {
         const response = await fetch(`/api/albums/${id}/similar?country=${country}&limit=18`, { signal: controller.signal });
         const data = await response.json();
-
-        if (data.status === 'not_indexed') {
-          await loadRelatedFallback('unindexed');
-          return;
-        }
         if (!response.ok) throw new Error(data.error || 'Recommendations could not be loaded');
         if (!data.tiers) throw new Error(data.error || 'Recommendations could not be loaded');
 
@@ -146,13 +109,6 @@ export default function AlbumDetailPage({ params }: { params: Promise<{ id: stri
           setAlbum(current => current ? { ...current, ...data.queryAlbum, tracks: current.tracks } : data.queryAlbum);
           setIsLoadingAlbum(false);
         }
-
-        const hasEligibleTier = Object.values(data.tiers as RecommendationTiers).some((tier) => tier.length > 0);
-        if (!hasEligibleTier) {
-          await loadRelatedFallback('low-confidence');
-          return;
-        }
-
         setIsLoadingRecs(false);
       } catch (error: any) {
         if (error?.name === 'AbortError') return;
@@ -433,49 +389,7 @@ export default function AlbumDetailPage({ params }: { params: Promise<{ id: stri
           </div>
         </section>
 
-        {/* Section 4: Honest Unindexed State or Similar Covers */}
-        {isUnindexed || showRelatedFallback ? (
-          <section className="space-y-8 pt-6 border-t border-[var(--border-color)]">
-            <div className="p-6 rounded-xl border theme-warning-surface space-y-3">
-              <div className="flex items-center space-x-2 theme-warning font-medium text-sm">
-                <Info className="w-4 h-4" />
-                <span>{isUnindexed ? 'This album has not been visually indexed yet.' : 'No strong visual matches cleared the 30% confidence threshold.'}</span>
-              </div>
-              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                {isUnindexed
-                  ? 'Articol can only compare covers that have already been analyzed and added to its visual catalog.'
-                  : 'Articol is keeping uncertain matches out of the collection. These alternatives are related by catalog metadata, not visual similarity.'}
-              </p>
-            </div>
-
-            {/* Separately Labeled Metadata-based Related Albums (Section 4) */}
-            <div className="space-y-6">
-              <div>
-                  <h2 className="text-2xl font-serif font-normal text-[var(--text-primary)]">
-                  {isUnindexed ? 'Related albums' : 'Other ways to explore'}
-                  </h2>
-                  <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Metadata-based album references from the catalog.
-                  </p>
-                </div>
-
-              {isLoadingRecs ? (
-                <RecommendationLoading />
-              ) : relatedError ? (
-                <p className="text-xs theme-danger" role="alert">{relatedError}</p>
-              ) : relatedAlbums.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No related albums available.</p>
-              ) : (
-                <div className="recommendation-grid">
-                  {relatedAlbums.map((rel) => (
-                    <AlbumCard key={rel.album.itunesCollectionId} album={rel.album} />
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : (
-          /* "More Like This Cover" Recommendation Grid for Indexed Albums */
+        {/* "More Like This Cover": the album's precomputed recommendations */}
           <section className="space-y-6 pt-6 border-t border-[var(--border-color)]">
             
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -567,7 +481,6 @@ export default function AlbumDetailPage({ params }: { params: Promise<{ id: stri
               </>
             )}
           </section>
-        )}
 
         {/* Modal for "Why this match" explanation */}
         {selectedWhyMatch && album && (

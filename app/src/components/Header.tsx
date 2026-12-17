@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Compass, Bookmark, Sun, Moon, Globe, Search, X, Loader2, ChevronDown } from 'lucide-react';
-import { Album, SearchScope } from '../lib/types';
+import { AlbumSummary, SearchScope } from '../lib/types';
 import { CoverArtwork } from './CoverArtwork';
 import { STOREFRONTS, useCountry } from './CountryProvider';
 
@@ -22,7 +22,7 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
   const [themeReady, setThemeReady] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Album[]>([]);
+  const [searchResults, setSearchResults] = useState<AlbumSummary[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchScope, setSearchScope] = useState<SearchScope>('all');
@@ -172,7 +172,7 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
     setIsSearchOpen((open) => !open);
   };
 
-  const handleSearchResultSelect = (album: Album) => {
+  const handleSearchResultSelect = (album: AlbumSummary) => {
     setIsSearchOpen(false);
     setSearchQuery('');
     router.push(`/album/${album.itunesCollectionId}`);

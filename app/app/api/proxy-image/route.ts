@@ -9,6 +9,9 @@ const ALLOWED_HOSTS = [
   'coverartarchive.org',
   'i.discogs.com',
   'lastfm.freetls.fastly.net',
+  // Covers of catalog albums iTunes does not carry come from Deezer's CDN.
+  'cdn-images.dzcdn.net',
+  'e-cdns-images.dzcdn.net',
 ];
 
 export async function GET(request: NextRequest) {

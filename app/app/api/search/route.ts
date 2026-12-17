@@ -1,37 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { MAX_SEARCH_RESULTS } from '@/lib/db';
 import { searchAlbums } from '@/lib/albumSearch';
+import { catalogErrorResponse, CATALOG_CACHE_HEADERS } from '@/lib/catalogApi';
 import type { SearchScope } from '@/lib/types';
 
+/** Catalog search (no live iTunes search: every result has an album page). */
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const query = searchParams.get('q') || '';
-  const country = searchParams.get('country') || 'PH';
   const requestedScope = searchParams.get('scope') || 'all';
   const scope: SearchScope = ['all', 'title', 'artist'].includes(requestedScope)
     ? requestedScope as SearchScope
     : 'all';
-  const requestedLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
-  const limit = Math.max(
-    1,
-    Math.min(Number.isFinite(requestedLimit) ? requestedLimit : 50, 50),
-  );
+  const requestedLimit = Number.parseInt(searchParams.get('limit') || '', 10);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.max(1, Math.min(requestedLimit, MAX_SEARCH_RESULTS))
+    : MAX_SEARCH_RESULTS;
 
   if (!query.trim()) {
-    return NextResponse.json({ results: [] });
+    return NextResponse.json({ results: [], scope });
   }
 
   try {
-    const albums = await searchAlbums({ query, country, limit, scope });
-    return NextResponse.json(
-      { results: albums, scope },
-      {
-        headers: {
-          'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
-        },
-      }
-    );
-  } catch (error: any) {
-    console.error('API /api/search error:', error);
-    return NextResponse.json({ error: error.message || 'Search failed' }, { status: 500 });
+    const results = await searchAlbums({ query, scope, limit });
+    return NextResponse.json({ results, scope }, { headers: CATALOG_CACHE_HEADERS });
+  } catch (error) {
+    return catalogErrorResponse('/api/search', error);
   }
 }
