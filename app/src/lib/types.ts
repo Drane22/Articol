@@ -160,6 +160,10 @@ export interface Album {
   embedding?: number[];
   embeddingModel?: string;
   embeddingVersion?: string;
+  /** L2-normalised CLIP image embedding of the cover (offline catalog only). */
+  clipEmbedding?: number[];
+  /** CLIP model id of `clipEmbedding`, e.g. 'ViT-B-32/laion2b_s34b_b79k'. */
+  clipModel?: string;
   featureExtractionVersion?: string;
   scoringVersion?: string;
   artworkChecksum?: string;
@@ -168,6 +172,21 @@ export interface Album {
   createdAt?: string;
   updatedAt?: string;
   tracks?: AlbumTrack[];
+}
+
+/** The card-sized projection of a catalog album used by lists (Explore, search,
+ * featured covers). It omits the visual features and every vector. */
+export type AlbumSummary = Pick<
+  Album,
+  'id' | 'itunesCollectionId' | 'title' | 'artistName' | 'genre' | 'releaseYear' | 'artworkUrl' | 'artworkSource' | 'dominantPalette'
+>;
+
+/** A curated Explore lens, with its first covers for the lens card. */
+export interface CatalogLens {
+  id: string;
+  title: string;
+  memberCount: number;
+  previews: Pick<Album, 'itunesCollectionId' | 'title' | 'artistName' | 'artworkUrl'>[];
 }
 
 export type SearchMode = 'art_style' | 'balanced' | 'music_relation';
@@ -191,6 +210,8 @@ export interface ComponentScores {
   typography: number | null;
   complexity: number | null;
   medium?: number | null;
+  /** Calibrated CLIP cover similarity, present only when both albums have CLIP vectors. */
+  clip?: number | null;
 }
 
 export interface SimilarityResult {
