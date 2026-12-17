@@ -1,25 +1,29 @@
-import { searchItunesAlbums, searchItunesArtistAlbums } from './itunes';
-import type { Album, SearchScope } from './types';
+import { findSearchCandidates, MAX_SEARCH_RESULTS } from './db';
+import type { AlbumSummary, SearchScope } from './types';
 
-const PROVIDER_FETCH_LIMIT = 50;
+/** Rows fetched from the database before the scope check narrows them. */
+const CANDIDATE_LIMIT = 200;
 
 export interface AlbumSearchRequest {
   query: string;
-  country: string;
   scope: SearchScope;
   limit: number;
 }
 
 /**
- * Keep search matching independent from the iTunes response language and
- * punctuation. This is shared by the API boundary and future search clients.
+ * Folds accents, case and punctuation so typed queries match stored titles.
+ * Must stay identical to `searchText` in `pipeline/stages/load.mjs`, which
+ * writes the indexed `search_text` column (a test pins the two together).
  */
 export function normalizeSearchText(value: string): string {
   return value
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\p{M}+/gu, '')
+    // Recompose: NFKD splits Hangul syllables into jamo.
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -29,8 +33,8 @@ function tokenize(value: string): string[] {
 
 /**
  * Match complete query phrases in order. Only the final query token may be a
- * prefix, which preserves useful type-ahead behaviour without accepting a
- * query token wherever it happens to occur in a field.
+ * prefix, which keeps type-ahead useful without accepting a query token
+ * wherever it happens to occur in a field.
  */
 function matchesTokenSequence(field: string, query: string): boolean {
   const fieldTokens = tokenize(field);
@@ -49,22 +53,15 @@ function matchesTokenSequence(field: string, query: string): boolean {
   );
 }
 
-export function matchesSearchScope(album: Album, query: string, scope: SearchScope): boolean {
-  if (scope === 'all') return true;
+type SearchableAlbum = Pick<AlbumSummary, 'title' | 'artistName'>;
+
+export function matchesSearchScope(album: SearchableAlbum, query: string, scope: SearchScope): boolean {
+  if (scope === 'all') return matchesAllQueryTokens(album, query);
   return matchesTokenSequence(scope === 'title' ? album.title : album.artistName, query);
 }
 
-function deduplicateAlbums(albums: Album[]): Album[] {
-  return Array.from(
-    new Map(albums.map((album) => [album.itunesCollectionId, album])).values(),
-  );
-}
-
-function normalizeLimit(limit: number): number {
-  return Math.max(1, Math.min(Number.isFinite(limit) ? Math.floor(limit) : 50, 50));
-}
-
-function matchesAllQueryTokens(album: Album, query: string): boolean {
+/** Every query token starts a word of the artist or title, in any order. */
+function matchesAllQueryTokens(album: SearchableAlbum, query: string): boolean {
   const fieldTokens = tokenize(`${album.artistName} ${album.title}`);
   return tokenize(query).every((queryToken) =>
     fieldTokens.some((fieldToken) => fieldToken === queryToken || fieldToken.startsWith(queryToken)),
@@ -72,53 +69,17 @@ function matchesAllQueryTokens(album: Album, query: string): boolean {
 }
 
 /**
- * Search is the domain seam for both the homepage and the global header.
- * Provider attributes improve recall, while local scope validation guarantees
- * precision even when iTunes returns loosely related records.
+ * Searches the fixed catalog. Scoped searches (title or artist) only return
+ * exact token matches. An unscoped search prefers albums matching every
+ * token and falls back to typo-tolerant trigram matches when none do.
  */
-export async function searchAlbums(request: AlbumSearchRequest): Promise<Album[]> {
-  const query = request.query.trim();
+export async function searchAlbums(request: AlbumSearchRequest): Promise<AlbumSummary[]> {
+  const query = normalizeSearchText(request.query.slice(0, 200));
   if (!query) return [];
+  const limit = Math.max(1, Math.min(Number.isFinite(request.limit) ? Math.floor(request.limit) : MAX_SEARCH_RESULTS, MAX_SEARCH_RESULTS));
 
-  const limit = normalizeLimit(request.limit);
-  const providerLimit = Math.max(PROVIDER_FETCH_LIMIT, limit);
-
-  const sourceAlbums = request.scope === 'all'
-    ? await Promise.all([
-      searchItunesArtistAlbums(query, request.country),
-      searchItunesAlbums(query, request.country, providerLimit, false, true),
-      searchItunesAlbums(query, request.country, providerLimit),
-    ]).then(([discographyAlbums, artistAlbums, broadAlbums]) => [
-      ...discographyAlbums.filter((album) => matchesAllQueryTokens(album, query)),
-      ...artistAlbums,
-      ...broadAlbums,
-    ])
-    : request.scope === 'artist'
-      ? await searchItunesArtistAlbums(query, request.country)
-      : await searchItunesAlbums(query, request.country, providerLimit, true);
-
-  const deduplicatedSource = deduplicateAlbums(sourceAlbums);
-  const scopedAlbums = deduplicatedSource.filter((album) =>
-    request.scope === 'all'
-      ? matchesAllQueryTokens(album, query)
-      : matchesSearchScope(album, query, request.scope),
-  );
-
-  // Preserve iTunes' fuzzy-search fallback for misspellings, but do not let
-  // loosely related provider results displace genuine artist/title matches.
-  if (request.scope === 'all') {
-    return (scopedAlbums.length ? scopedAlbums : deduplicatedSource).slice(0, limit);
-  }
-
-  // A provider-scoped query can still omit valid records from its first page.
-  // Fill the remainder from the broad query, but apply the same strict local
-  // matcher before anything reaches the client.
-  if (scopedAlbums.length < limit) {
-    const broadAlbums = await searchItunesAlbums(query, request.country, providerLimit);
-    return deduplicateAlbums([...scopedAlbums, ...broadAlbums.filter((album) =>
-      matchesSearchScope(album, query, request.scope),
-    )]).slice(0, limit);
-  }
-
-  return scopedAlbums.slice(0, limit);
+  const candidates = await findSearchCandidates(query, CANDIDATE_LIMIT);
+  const exact = candidates.filter((album) => matchesSearchScope(album, query, request.scope));
+  if (request.scope === 'all' && exact.length === 0) return candidates.slice(0, limit);
+  return exact.slice(0, limit);
 }

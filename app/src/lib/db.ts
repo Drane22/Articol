@@ -1,716 +1,469 @@
-import { Album, RecommendationTiers, SearchMode, SimilarityResult } from './types';
-import { SEED_ALBUMS, initSeedAlbums } from '../data/seedCatalog';
-import { generateMatchExplanation, rankDistinctRecommendationTiers } from './visualEngine';
+import type {
+  Album,
+  AlbumSummary,
+  CatalogLens,
+  ComponentScores,
+  RecommendationTiers,
+  SearchMode,
+  SimilarityResult,
+} from './types';
 import { BoundedTtlCache, InflightRequests } from './boundedCache';
-import { hexToRgb, rgbToLab } from './colorUtils';
-import { MAX_PALETTE_COLORS } from './palette';
-import { VERIFIED_VISUAL_ANALYSIS_VERSION } from './visualValidation';
+import { findExploreColor } from './exploreColors';
+import { generateMatchExplanation } from './visualEngine';
 
-// The process-local map is a fast fallback and a write-through view of the catalog.
-const memoryStore = new Map<number, Album>();
-let seedLoadPromise: Promise<void> | null = null;
+/**
+ * Read-only access to the fixed catalog in Postgres (the `catalog` schema that
+ * `pipeline/stages/load.mjs` swaps in). Runtime code never writes: the catalog
+ * changes only when the pipeline reloads it.
+ *
+ * Connection: `CATALOG_DATABASE_URL`, the Neon connection string of the
+ * read-only role (never the owner role the loader uses). For local work it can
+ * be `pglite:<data dir>`, a PGlite copy made by `--stages=load --db=pglite`.
+ *
+ * Every query lists its columns: the 512-d `descriptor` and `clip_embedding`
+ * vectors are never read at runtime.
+ */
 
-const catalogCache = new BoundedTtlCache<Album[]>({ maxEntries: 1, ttlMs: 1000 * 60 * 5 });
-const catalogRequests = new InflightRequests<Album[]>();
-const albumLookupCache = new BoundedTtlCache<Album>({ maxEntries: 512, ttlMs: 1000 * 60 * 5 });
-const albumLookupRequests = new InflightRequests<Album | null>();
-const supabaseClients = new Map<string, Promise<any>>();
+export type CatalogRow = Record<string, unknown>;
+export type CatalogQuery = (text: string, params?: unknown[]) => Promise<CatalogRow[]>;
 
-// Cached rankings need descriptive evidence, not the 512-dimensional vector.
-const DISPLAY_ALBUM_COLUMNS = [
-  'id', 'itunes_collection_id', 'itunes_artist_id', 'title', 'normalized_title',
-  'artist_name', 'normalized_artist_name', 'genre', 'styles', 'label',
-  'release_date', 'release_year', 'country', 'track_count', 'explicitness',
-  'price', 'currency', 'artwork_url', 'artwork_source', 'store_url',
-  'dominant_palette', 'visual_features', 'embedding_model', 'embedding_version',
-  'feature_extraction_version', 'scoring_version', 'visual_analysis_status',
-  'created_at', 'updated_at',
-].join(',');
-
-async function ensureSeedsLoaded(): Promise<void> {
-  if (!seedLoadPromise) {
-    seedLoadPromise = (async () => {
-      await initSeedAlbums();
-      for (const album of SEED_ALBUMS) memoryStore.set(album.itunesCollectionId, album);
-    })();
+export class CatalogUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CatalogUnavailableError';
   }
-  await seedLoadPromise;
 }
 
-function parseJson<T>(value: unknown, fallback: T): T {
-  if (value === null || value === undefined) return fallback;
+export const MODES: SearchMode[] = ['art_style', 'balanced', 'music_relation'];
+export const MAX_RECOMMENDATIONS = 18;
+export const MAX_PAGE_SIZE = 96;
+export const MAX_SEARCH_RESULTS = 50;
+const LENS_PREVIEW_COUNT = 4;
+const FEATURED_POOL_SIZE = 500;
+
+/** Columns for one album page or recommendation card: everything but vectors. */
+const ALBUM_COLUMNS = [
+  'id', 'deezer_id', 'itunes_artist_id', 'release_group_mbid', 'upc', 'title', 'artist_name',
+  'genre', 'label', 'release_date', 'release_year', 'country', 'track_count', 'explicitness',
+  'store_url', 'artwork_url', 'artwork_source', 'dominant_palette', 'visual_features',
+  'perceptual_hash', 'feature_version',
+].map((column) => `a.${column}`).join(', ');
+
+/** Columns for list cards (Explore, search, featured). */
+const SUMMARY_COLUMNS = [
+  'id', 'title', 'artist_name', 'genre', 'release_year', 'artwork_url', 'artwork_source', 'dominant_palette',
+].map((column) => `a.${column}`).join(', ');
+
+// ---------------------------------------------------------------- connection
+
+let queryOverride: CatalogQuery | null = null;
+let defaultQuery: Promise<CatalogQuery> | null = null;
+
+/** Replaces the database connection (tests, local tools). Pass null to restore. */
+export function setCatalogQuery(query: CatalogQuery | null): void {
+  queryOverride = query;
+  clearCatalogCaches();
+}
+
+type LocalPglite = { query: (text: string, params?: unknown[]) => Promise<{ rows: CatalogRow[] }> };
+const localPglite = globalThis as typeof globalThis & { __articolPglite?: Map<string, Promise<LocalPglite>> };
+
+/** Opens a local PGlite copy of the catalog. Development only: kept on
+ * globalThis so hot reloads reuse one instance per data directory. */
+async function openLocalPglite(dataDir: string): Promise<CatalogQuery> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new CatalogUnavailableError('CATALOG_DATABASE_URL=pglite: is for local development only.');
+  }
+  const instances = (localPglite.__articolPglite ??= new Map());
+  let instance = instances.get(dataDir);
+  if (!instance) {
+    instance = (async () => {
+      // Not bundled: PGlite is a dev dependency, resolved from node_modules at runtime.
+      const { PGlite } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ '@electric-sql/pglite');
+      const { vector } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ '@electric-sql/pglite-pgvector');
+      const { pg_trgm } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ '@electric-sql/pglite/contrib/pg_trgm');
+      return PGlite.create(dataDir, { extensions: { vector, pg_trgm } }) as Promise<LocalPglite>;
+    })();
+    instances.set(dataDir, instance);
+  }
+  const db = await instance;
+  return async (text, params = []) => (await db.query(text, params)).rows;
+}
+
+async function connect(): Promise<CatalogQuery> {
+  const url = process.env.CATALOG_DATABASE_URL?.trim();
+  if (!url) {
+    throw new CatalogUnavailableError('CATALOG_DATABASE_URL is not set: add the read-only Neon connection string.');
+  }
+  if (url.startsWith('pglite:')) return openLocalPglite(url.slice('pglite:'.length));
+  const { neon } = await import('@neondatabase/serverless');
+  const sql = neon(url);
+  return (text, params = []) => sql.query(text, params) as Promise<CatalogRow[]>;
+}
+
+async function query(text: string, params: unknown[] = []): Promise<CatalogRow[]> {
+  if (queryOverride) return queryOverride(text, params);
+  if (!defaultQuery) {
+    defaultQuery = connect();
+    // A failed connection is retried on the next request, not cached.
+    defaultQuery.catch(() => { defaultQuery = null; });
+  }
+  return (await defaultQuery)(text, params);
+}
+
+// -------------------------------------------------------------------- caches
+
+// The catalog only changes on a reload (which ends with a deploy), so these
+// short process-local caches never serve a mix of catalogs for long.
+const albumCache = new BoundedTtlCache<Album | null>({ maxEntries: 1024, ttlMs: 1000 * 60 * 10 });
+const albumRequests = new InflightRequests<Album | null>();
+const lensCache = new BoundedTtlCache<CatalogLens[]>({ maxEntries: 1, ttlMs: 1000 * 60 * 10 });
+const lensRequests = new InflightRequests<CatalogLens[]>();
+
+export function clearCatalogCaches(): void {
+  albumCache.clear();
+  lensCache.clear();
+}
+
+// ------------------------------------------------------------------- mapping
+
+const text = (value: unknown): string => (value == null ? '' : String(value));
+const optionalText = (value: unknown): string | undefined => (value == null || value === '' ? undefined : String(value));
+const optionalNumber = (value: unknown): number | undefined => {
+  if (value == null) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
+};
+const json = <T>(value: unknown, fallback: T): T => {
+  if (value == null) return fallback;
   if (typeof value !== 'string') return value as T;
   try {
     return JSON.parse(value) as T;
   } catch {
     return fallback;
   }
+};
+
+function albumId(row: CatalogRow): number {
+  // Neon returns BIGINT as a string, PGlite as a number.
+  const id = Number(row.id);
+  if (!Number.isSafeInteger(id)) throw new Error(`Catalog row has an invalid id: ${String(row.id)}`);
+  return id;
 }
 
-function parseEmbedding(value: unknown): number[] | undefined {
-  const parsed = parseJson<unknown>(value, []);
-  if (!Array.isArray(parsed)) return undefined;
-  const embedding = parsed.map(Number);
-  return embedding.length > 0 && embedding.every(Number.isFinite) ? embedding : undefined;
-}
-
-function parseStringArray(value: unknown): string[] {
-  const parsed = parseJson<unknown>(value, []);
-  return Array.isArray(parsed)
-    ? parsed.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
-    : [];
-}
-
-function parseVisualFeatures(value: unknown): Album['visualFeatures'] {
-  const parsed = parseJson<unknown>(value, {});
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? parsed as Album['visualFeatures']
-    : {} as Album['visualFeatures'];
-}
-
-function normalizePalette(value: unknown): Album['dominantPalette'] {
-  const palette = parseJson<unknown[]>(value, []);
-  if (!Array.isArray(palette)) return [];
-  return palette.flatMap((entry: any) => {
-    if (!entry?.hex || typeof entry.hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(entry.hex)) return [];
-    const lab: [number, number, number] = Array.isArray(entry.lab) && entry.lab.length === 3 && entry.lab.every(Number.isFinite)
-      ? entry.lab
-      : rgbToLab(...hexToRgb(entry.hex));
-    const weight = Number.isFinite(Number(entry.weight)) && Number(entry.weight) > 0 ? Number(entry.weight) : 0.1;
-    return [{ hex: entry.hex.toLowerCase(), lab, weight }];
-  }).slice(0, MAX_PALETTE_COLORS);
-}
-
-export function mapSupabaseAlbumRow(data: any): Album {
-  const collectionId = Number(data?.itunes_collection_id);
-  if (!Number.isFinite(collectionId)) throw new Error('Supabase album row has no valid collection ID');
-
-  const title = String(data.title || 'Untitled Album');
-  const artistName = String(data.artist_name || 'Unknown Artist');
-
-  const embeddingModel = data.embedding_model || undefined;
-  const embeddingVersion = data.embedding_version || undefined;
-  const storedStatus = data.visual_analysis_status || 'fallback';
-  const isSyntheticVisualData = embeddingModel === 'seed-fallback' || embeddingVersion === 'fallback-v1';
-
+export function mapAlbumSummary(row: CatalogRow): AlbumSummary {
+  const id = albumId(row);
   return {
-    id: String(data.id ?? `supabase-${collectionId}`),
-    itunesCollectionId: collectionId,
-    itunesArtistId: data.itunes_artist_id == null ? undefined : Number(data.itunes_artist_id),
-    title,
-    normalizedTitle: String(data.normalized_title || title.toLowerCase().trim()),
-    artistName,
-    normalizedArtistName: String(data.normalized_artist_name || artistName.toLowerCase().trim()),
-    genre: String(data.genre || 'Music'),
-    styles: parseStringArray(data.styles),
-    label: data.label == null ? undefined : String(data.label),
-    releaseDate: data.release_date || '',
-    releaseYear: Number(data.release_year) || 0,
-    country: data.country || 'PH',
-    trackCount: Number(data.track_count) || 0,
-    explicitness: data.explicitness || 'notExplicit',
-    price: data.price == null ? undefined : Number(data.price),
-    currency: data.currency || undefined,
-    artworkUrl: String(data.artwork_url || ''),
-    artworkSource: String(data.artwork_source || 'itunes'),
-    storeUrl: String(data.store_url || ''),
-    dominantPalette: normalizePalette(data.dominant_palette),
-    visualFeatures: parseVisualFeatures(data.visual_features),
-    perceptualHash: data.perceptual_hash || undefined,
-    embedding: parseEmbedding(data.embedding),
-    embeddingModel,
-    embeddingVersion,
-    featureExtractionVersion: data.feature_extraction_version || undefined,
-    scoringVersion: data.scoring_version || undefined,
-    artworkChecksum: data.artwork_checksum || undefined,
-    visualAnalysisStatus: isSyntheticVisualData ? 'fallback' : storedStatus,
-    visualAnalysisError: data.visual_analysis_error || undefined,
-    createdAt: data.created_at || undefined,
-    updatedAt: data.updated_at || undefined,
+    id: String(id),
+    itunesCollectionId: id,
+    title: text(row.title),
+    artistName: text(row.artist_name),
+    genre: text(row.genre),
+    releaseYear: optionalNumber(row.release_year) ?? 0,
+    artworkUrl: text(row.artwork_url),
+    artworkSource: text(row.artwork_source),
+    dominantPalette: json(row.dominant_palette, []),
   };
 }
 
-export function mergeCatalogAlbums(seedAlbums: Album[], remoteAlbums: Album[]): Album[] {
-  const merged = new Map<number, Album>();
-  for (const album of remoteAlbums) merged.set(album.itunesCollectionId, album);
-  for (const album of seedAlbums) {
-    if (!merged.has(album.itunesCollectionId)) merged.set(album.itunesCollectionId, album);
-  }
-  return Array.from(merged.values());
+export function mapCatalogAlbum(row: CatalogRow): Album {
+  const summary = mapAlbumSummary(row);
+  const version = optionalText(row.feature_version);
+  return {
+    ...summary,
+    itunesArtistId: optionalNumber(row.itunes_artist_id),
+    musicbrainzReleaseGroupId: optionalText(row.release_group_mbid),
+    upc: optionalText(row.upc),
+    normalizedTitle: summary.title.toLowerCase().trim(),
+    normalizedArtistName: summary.artistName.toLowerCase().trim(),
+    label: optionalText(row.label),
+    releaseDate: text(row.release_date),
+    country: text(row.country),
+    trackCount: optionalNumber(row.track_count) ?? 0,
+    explicitness: optionalText(row.explicitness),
+    storeUrl: optionalText(row.store_url),
+    visualFeatures: json(row.visual_features, {} as Album['visualFeatures']),
+    perceptualHash: optionalText(row.perceptual_hash),
+    embeddingVersion: version,
+    featureExtractionVersion: version,
+    // Every catalog album passed the pipeline's real-pixel analysis.
+    visualAnalysisStatus: 'analyzed',
+  };
 }
 
-function normalizeSupabaseUrl(value: string): string {
-  return value.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
-}
+// -------------------------------------------------------------------- albums
 
-function getSupabaseConfig(write = false): { url: string; key: string } | null {
-  const configuredUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
-  const url = normalizeSupabaseUrl(configuredUrl);
-  const key = write
-    ? process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
-    : process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  return url && key ? { url, key } : null;
-}
-
-async function getSupabaseClient(write = false): Promise<any | null> {
-  const config = getSupabaseConfig(write);
-  if (!config) return null;
-
-  const cacheKey = `${config.url}|${config.key}`;
-  let client = supabaseClients.get(cacheKey);
-  if (!client) {
-    client = import('@supabase/supabase-js').then(({ createClient }) => createClient(config.url, config.key));
-    supabaseClients.set(cacheKey, client);
-  }
-  return client;
-}
-
-async function fetchRemoteCatalog(): Promise<Album[] | null> {
-  const supabase = await getSupabaseClient();
-  if (!supabase) return null;
-
-  const { data, error } = await supabase
-    .from('albums')
-    .select('*')
-    .order('updated_at', { ascending: false })
-    .limit(2000);
-
-  if (error) throw error;
-  return (data || []).flatMap((row: any) => {
-    try {
-      return [mapSupabaseAlbumRow(row)];
-    } catch (error) {
-      console.warn('Skipping malformed Supabase album row:', error);
-      return [];
-    }
+/** One album by catalog id, or null when the id is not in the catalog. */
+export async function getCatalogAlbum(id: number): Promise<Album | null> {
+  if (!Number.isSafeInteger(id)) return null;
+  const key = String(id);
+  const cached = albumCache.get(key);
+  if (cached !== undefined) return cached;
+  return albumRequests.run(key, async () => {
+    const rows = await query(`SELECT ${ALBUM_COLUMNS} FROM catalog.albums a WHERE a.id = $1`, [id]);
+    const album = rows[0] ? mapCatalogAlbum(rows[0]) : null;
+    albumCache.set(key, album);
+    return album;
   });
 }
 
-async function fetchRemoteVisualCandidates(queryAlbum: Album, limit: number): Promise<Album[]> {
-  if (!queryAlbum.embedding?.length) return [];
-  const supabase = await getSupabaseClient();
-  if (!supabase) return [];
-
-  const { data, error } = await supabase.rpc('match_album_candidates', {
-    query_embedding: queryAlbum.embedding,
-    exclude_collection_id: queryAlbum.itunesCollectionId,
-    match_count: Math.min(Math.max(limit, 50), 500),
-  });
-  if (error) throw error;
-
-  return (data || []).flatMap((row: any) => {
-    try {
-      return [mapSupabaseAlbumRow(row)];
-    } catch (mappingError) {
-      console.warn('Skipping malformed Supabase visual candidate:', mappingError);
-      return [];
-    }
-  });
-}
-
-async function fetchRemotePaletteCandidates(queryAlbum: Album, limit: number): Promise<Album[]> {
-  const profile = queryAlbum.visualFeatures?.colorProfile;
-  if (
-    !profile ||
-    !Number.isFinite(profile.neutralCoverage) ||
-    !Number.isFinite(profile.chromaticCoverage) ||
-    !Number.isFinite(profile.dominantHue)
-  ) return [];
-
-  const supabase = await getSupabaseClient();
-  if (!supabase) return [];
-
-  const { data, error } = await supabase.rpc('match_palette_candidates', {
-    query_neutral_coverage: profile.neutralCoverage,
-    query_chromatic_coverage: profile.chromaticCoverage,
-    query_dominant_hue: profile.dominantHue,
-    query_embedding: queryAlbum.embedding || null,
-    verified_embedding_version: VERIFIED_VISUAL_ANALYSIS_VERSION,
-    exclude_collection_id: queryAlbum.itunesCollectionId,
-    match_count: Math.min(Math.max(limit, 50), 500),
-  });
-  if (error) throw error;
-  return mapRemoteAlbumRows(data, 'palette');
-}
-
-function mapRemoteAlbumRows(rows: any[] | null | undefined, source: string): Album[] {
-  return (rows || []).flatMap((row: any) => {
-    try {
-      return [mapSupabaseAlbumRow(row)];
-    } catch (error) {
-      console.warn(`Skipping malformed Supabase ${source} candidate:`, error);
-      return [];
-    }
-  });
-}
-
-async function fetchRemoteMetadataCandidates(queryAlbum: Album, limit: number): Promise<Album[]> {
-  const supabase = await getSupabaseClient();
-  if (!supabase) return [];
-
-  const perQueryLimit = Math.min(125, Math.max(20, Math.ceil(limit / 4)));
-  const queries: Array<{ source: string; request: PromiseLike<any> }> = [];
-  const genre = queryAlbum.genre.trim();
-  if (genre) {
-    queries.push({
-      source: 'genre',
-      request: supabase
-        .from('albums')
-        .select('*')
-        .neq('itunes_collection_id', queryAlbum.itunesCollectionId)
-        .ilike('genre', `%${genre}%`)
-        .order('updated_at', { ascending: false })
-        .limit(perQueryLimit),
-    });
+/** Albums by catalog id; ids not in the catalog are left out. */
+export async function getCatalogAlbums(ids: number[]): Promise<Map<number, Album>> {
+  const unique = [...new Set(ids.filter(Number.isSafeInteger))];
+  const albums = new Map<number, Album>();
+  const missing: number[] = [];
+  for (const id of unique) {
+    const cached = albumCache.get(String(id));
+    if (cached) albums.set(id, cached);
+    else missing.push(id);
   }
-
-  if (queryAlbum.releaseYear > 0) {
-    queries.push({
-      source: 'release-era',
-      request: supabase
-        .from('albums')
-        .select('*')
-        .neq('itunes_collection_id', queryAlbum.itunesCollectionId)
-        .gte('release_year', queryAlbum.releaseYear - 15)
-        .lte('release_year', queryAlbum.releaseYear + 15)
-        .order('updated_at', { ascending: false })
-        .limit(perQueryLimit),
-    });
-  }
-
-  if (queries.length === 0) return [];
-  const settled = await Promise.allSettled(queries.map(({ request }) => request));
-  const candidates = new Map<number, Album>();
-  settled.forEach((result, index) => {
-    const source = queries[index].source;
-    if (result.status === 'rejected') {
-      console.warn(`Supabase ${source} candidate query failed:`, result.reason);
-      return;
-    }
-    if (result.value.error) {
-      console.warn(`Supabase ${source} candidate query failed:`, result.value.error);
-      return;
-    }
-    for (const album of mapRemoteAlbumRows(result.value.data, source)) {
-      candidates.set(album.itunesCollectionId, album);
-    }
-  });
-  return Array.from(candidates.values());
-}
-
-async function fetchRemoteRecentCandidates(queryAlbum: Album, limit: number): Promise<Album[]> {
-  const supabase = await getSupabaseClient();
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('albums')
-    .select('*')
-    .neq('itunes_collection_id', queryAlbum.itunesCollectionId)
-    .order('updated_at', { ascending: false })
-    .limit(Math.min(Math.max(limit, 1), 200));
-  if (error) throw error;
-  return mapRemoteAlbumRows(data, 'recent');
-}
-
-export async function getAllCatalogAlbums(): Promise<Album[]> {
-  await ensureSeedsLoaded();
-  const cached = catalogCache.get('catalog');
-  if (cached) return cached;
-
-  return catalogRequests.run('catalog', async () => {
-    const secondCached = catalogCache.get('catalog');
-    if (secondCached) return secondCached;
-
-    const seeds = Array.from(memoryStore.values());
-    let remote: Album[] | null = null;
-    try {
-      remote = await fetchRemoteCatalog();
-    } catch (error) {
-      console.warn('Supabase catalog read failed; using local fallback:', error);
-    }
-
-    const catalog = mergeCatalogAlbums(seeds, remote || []);
-    for (const album of catalog) memoryStore.set(album.itunesCollectionId, album);
-    // Do not cache a fallback snapshot after a failed remote read.
-    if (remote !== null) catalogCache.set('catalog', catalog);
-    return catalog;
-  });
-}
-
-export async function getCatalogCandidates(queryAlbum: Album, limit: number = 500): Promise<Album[]> {
-  const boundedLimit = Math.min(Math.max(limit, 1), 500);
-  const [paletteResult, visualResult, metadataResult] = await Promise.allSettled([
-    fetchRemotePaletteCandidates(queryAlbum, Math.min(boundedLimit, 400)),
-    fetchRemoteVisualCandidates(queryAlbum, Math.min(boundedLimit, 400)),
-    fetchRemoteMetadataCandidates(queryAlbum, boundedLimit),
-  ]);
-
-  const paletteCandidates = paletteResult.status === 'fulfilled' ? paletteResult.value : [];
-  const visualCandidates = visualResult.status === 'fulfilled' ? visualResult.value : [];
-  const metadataCandidates = metadataResult.status === 'fulfilled' ? metadataResult.value : [];
-  if (paletteResult.status === 'rejected') {
-    console.warn('Supabase palette candidate query unavailable:', paletteResult.reason);
-  }
-  if (visualResult.status === 'rejected') {
-    console.warn('Supabase vector candidate query unavailable:', visualResult.reason);
-  }
-  if (metadataResult.status === 'rejected') {
-    console.warn('Supabase metadata candidate query unavailable:', metadataResult.reason);
-  }
-
-  const candidates = new Map<number, Album>();
-  for (const album of paletteCandidates) candidates.set(album.itunesCollectionId, album);
-  for (const album of visualCandidates) candidates.set(album.itunesCollectionId, album);
-  for (const album of metadataCandidates) candidates.set(album.itunesCollectionId, album);
-
-  if (candidates.size === 0) {
-    try {
-      for (const album of await fetchRemoteRecentCandidates(queryAlbum, boundedLimit)) {
-        candidates.set(album.itunesCollectionId, album);
-      }
-    } catch (error) {
-      console.warn('Supabase bounded candidate fallback unavailable:', error);
+  if (missing.length) {
+    const rows = await query(`SELECT ${ALBUM_COLUMNS} FROM catalog.albums a WHERE a.id = ANY($1::bigint[])`, [missing]);
+    for (const row of rows) {
+      const album = mapCatalogAlbum(row);
+      albums.set(album.itunesCollectionId, album);
+      albumCache.set(album.id, album);
     }
   }
-
-  if (candidates.size < boundedLimit) {
-    await ensureSeedsLoaded();
-    for (const album of memoryStore.values()) {
-      if (album.itunesCollectionId !== queryAlbum.itunesCollectionId) {
-        candidates.set(album.itunesCollectionId, album);
-      }
-      if (candidates.size >= boundedLimit) break;
-    }
-  }
-
-  return Array.from(candidates.values()).slice(0, boundedLimit);
+  return albums;
 }
 
-export async function getAlbumFromDb(collectionId: number): Promise<Album | null> {
-  if (!Number.isFinite(collectionId)) return null;
+// ----------------------------------------------------------- recommendations
 
-  const cacheKey = String(collectionId);
-  const cached = albumLookupCache.get(cacheKey);
-  if (cached) return cached;
-
-  return albumLookupRequests.run(cacheKey, async () => {
-    const secondCached = albumLookupCache.get(cacheKey);
-    if (secondCached) return secondCached;
-
-    const supabase = await getSupabaseClient();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('albums')
-          .select('*')
-          .eq('itunes_collection_id', collectionId)
-          .maybeSingle();
-
-        if (error) throw error;
-        if (data) {
-          const album = mapSupabaseAlbumRow(data);
-          memoryStore.set(collectionId, album);
-          albumLookupCache.set(cacheKey, album);
-          return album;
-        }
-      } catch (error) {
-        console.warn(`Supabase album ${collectionId} read failed; using local fallback:`, error);
-      }
-    }
-
-    await ensureSeedsLoaded();
-    return memoryStore.get(collectionId) || null;
-  });
+/** One stored recommendation, as `pipeline/stages/rank.mjs` compacts it. */
+interface StoredRecommendation {
+  id: number;
+  s: number | null;
+  c: number | null;
+  v: number | null;
+  vc: number | null;
+  m: number | null;
+  mc: number | null;
+  k?: Partial<ComponentScores>;
 }
 
-export async function saveAlbumToDb(album: Album): Promise<void> {
-  await saveAlbumsToDb([album]);
+const EMPTY_COMPONENTS: ComponentScores = {
+  embedding: null, color: null, layout: null, typography: null, complexity: null, medium: null,
+};
+const score = (value: unknown): number => (Number.isFinite(Number(value)) && value !== null ? Number(value) : 0);
+const nullableScore = (value: unknown): number | null =>
+  value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+
+export function expandRecommendation(query: Album, album: Album, stored: StoredRecommendation, mode: SearchMode): SimilarityResult {
+  const visualScore = nullableScore(stored.v);
+  const musicScore = nullableScore(stored.m);
+  const explanation = generateMatchExplanation(query, album, visualScore ?? 0, musicScore ?? 0, mode);
+  const queryPalette = query.dominantPalette.map((color) => color.hex);
+  const candidatePalette = album.dominantPalette.map((color) => color.hex);
+  return {
+    album,
+    finalScore: score(stored.s),
+    finalConfidence: score(stored.c),
+    visualScore,
+    visualConfidence: score(stored.vc),
+    musicScore,
+    musicConfidence: score(stored.mc),
+    componentScores: { ...EMPTY_COMPONENTS, ...(stored.k || {}) },
+    matchReasons: explanation.reasons,
+    explanation: explanation.explanation,
+    sharedAttributes: explanation.sharedAttrs,
+    paletteComparison: queryPalette.length && candidatePalette.length
+      ? { query: queryPalette, candidate: candidatePalette }
+      : undefined,
+  };
 }
 
-export async function saveAlbumsToDb(albums: Album[]): Promise<void> {
-  await ensureSeedsLoaded();
-  const uniqueAlbums = Array.from(
-    new Map(albums.map((album) => [album.itunesCollectionId, album])).values()
+export interface CatalogRecommendations {
+  tiers: RecommendationTiers;
+  algorithmVersion: string;
+}
+
+/**
+ * The precomputed recommendation tiers of a catalog album: one row read, then
+ * one read for the (at most 3 × limit) recommended albums. Explanations are
+ * rebuilt from the stored features. Null when the album has no row.
+ */
+export async function getRecommendations(queryAlbum: Album, limit: number = MAX_RECOMMENDATIONS): Promise<CatalogRecommendations | null> {
+  const bounded = Math.max(1, Math.min(Math.floor(limit) || MAX_RECOMMENDATIONS, MAX_RECOMMENDATIONS));
+  const rows = await query(
+    'SELECT art_style, balanced, music_relation, algorithm_version FROM catalog.album_recommendations WHERE album_id = $1',
+    [queryAlbum.itunesCollectionId],
   );
-  if (uniqueAlbums.length === 0) return;
+  if (!rows[0]) return null;
 
-  for (const album of uniqueAlbums) {
-    memoryStore.set(album.itunesCollectionId, album);
-    albumLookupCache.set(String(album.itunesCollectionId), album);
+  const stored = Object.fromEntries(MODES.map((mode) => [
+    mode,
+    json<StoredRecommendation[]>(rows[0][mode], [])
+      .filter((item) => item && Number.isSafeInteger(Number(item.id)))
+      .slice(0, bounded),
+  ])) as Record<SearchMode, StoredRecommendation[]>;
+
+  const albums = await getCatalogAlbums(MODES.flatMap((mode) => stored[mode].map((item) => Number(item.id))));
+  const tiers = Object.fromEntries(MODES.map((mode) => [
+    mode,
+    stored[mode].flatMap((item) => {
+      const album = albums.get(Number(item.id));
+      return album ? [expandRecommendation(queryAlbum, album, item, mode)] : [];
+    }),
+  ])) as RecommendationTiers;
+
+  return { tiers, algorithmVersion: text(rows[0].algorithm_version) };
+}
+
+// ------------------------------------------------------------------- explore
+
+/** Explore's attribute tags, as fixed SQL conditions on `visual_features`. */
+const VISUAL_FILTERS: Record<string, string> = {
+  minimal: "(a.visual_features->>'minimalismScore')::float8 > 0.6",
+  portrait: "(a.visual_features->>'portraitProb')::float8 > 0.5",
+  illustrated: "(a.visual_features->>'illustrationProb')::float8 > 0.5",
+  abstract: "(a.visual_features->>'abstractProb')::float8 > 0.5",
+  monochrome: "(a.visual_features->>'monochromeScore')::float8 > 0.5",
+  warm: "(a.visual_features->>'warmCool')::float8 > 0.2",
+  cool: "(a.visual_features->>'warmCool')::float8 < -0.2",
+};
+
+export interface DiscoverFilters {
+  /** Lens id from `catalog.lenses`. An unknown id matches nothing. */
+  lens?: string | null;
+  /** Explore colour: a swatch id ('red') or its hex ('#dc2626'). */
+  color?: string | null;
+  /** First year of a decade, e.g. 1970. */
+  decade?: number | null;
+  genre?: string | null;
+  /** Attribute tag: minimal, portrait, illustrated, abstract, monochrome, warm, cool. */
+  filter?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface DiscoverPage {
+  albums: AlbumSummary[];
+  total: number;
+  nextOffset: number | null;
+}
+
+/** Maps a swatch id or hex to its `color_families` id; null when unknown. */
+export function exploreColorId(value: string | null | undefined): string | null {
+  return findExploreColor(value)?.id ?? null;
+}
+
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, (character) => `\\${character}`);
+
+/** Builds the Explore query. Every user value is a bound parameter. */
+export function buildDiscoverQuery(filters: DiscoverFilters): { where: string; join: string; order: string; params: unknown[]; limit: number; offset: number } {
+  const params: unknown[] = [];
+  const conditions: string[] = [];
+  const bind = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+
+  let join = '';
+  let order = 'a.popularity DESC, a.id';
+  const lens = (filters.lens || '').trim();
+  if (lens) {
+    join = `JOIN catalog.album_lenses l ON l.album_id = a.id AND l.lens_id = ${bind(lens)}`;
+    order = 'l.rank, a.id';
   }
-  catalogCache.delete('catalog');
 
-  const supabase = await getSupabaseClient(true);
-  if (!supabase) {
-    console.warn(
-      'Supabase writes disabled: configure SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) in Vercel.'
+  const color = exploreColorId(filters.color);
+  if (color) conditions.push(`a.color_families @> ARRAY[${bind(color)}]::text[]`);
+
+  const decade = Number(filters.decade);
+  if (filters.decade != null && Number.isInteger(decade) && decade >= 1900 && decade <= 2100) {
+    conditions.push(`a.release_year >= ${bind(decade)} AND a.release_year < ${bind(decade + 10)}`);
+  }
+
+  const genre = (filters.genre || '').trim().slice(0, 60);
+  if (genre) conditions.push(`a.genre ILIKE ${bind(`%${escapeLike(genre)}%`)}`);
+
+  const visual = VISUAL_FILTERS[(filters.filter || '').trim().toLowerCase()];
+  if (visual) conditions.push(visual);
+
+  const limit = Math.max(1, Math.min(Math.floor(Number(filters.limit)) || 48, MAX_PAGE_SIZE));
+  const offset = Math.max(0, Math.floor(Number(filters.offset)) || 0);
+  return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', join, order, params, limit, offset };
+}
+
+/** One Explore page: a single indexed query with its total count. */
+export async function discoverAlbums(filters: DiscoverFilters): Promise<DiscoverPage> {
+  const built = buildDiscoverQuery(filters);
+  const from = `FROM catalog.albums a ${built.join} ${built.where}`;
+  const pageParams = [...built.params, built.limit, built.offset];
+  const rows = await query(
+    `SELECT ${SUMMARY_COLUMNS}, count(*) OVER () AS total ${from} ORDER BY ${built.order} LIMIT $${pageParams.length - 1} OFFSET $${pageParams.length}`,
+    pageParams,
+  );
+
+  let total = rows.length ? Number(rows[0].total) : 0;
+  if (!rows.length && built.offset > 0) {
+    // Past the last page the window count is unavailable; count separately.
+    total = Number((await query(`SELECT count(*) AS total ${from}`, built.params))[0]?.total ?? 0);
+  }
+  const albums = rows.map(mapAlbumSummary);
+  const end = built.offset + albums.length;
+  return { albums, total, nextOffset: albums.length && end < total ? end : null };
+}
+
+/** Random covers from the most popular part of the catalog. */
+export async function getFeaturedAlbums(count: number = 6): Promise<AlbumSummary[]> {
+  const bounded = Math.max(1, Math.min(Math.floor(count) || 6, 24));
+  const rows = await query(
+    `SELECT * FROM (SELECT ${SUMMARY_COLUMNS} FROM catalog.albums a ORDER BY a.popularity DESC LIMIT $1) top ORDER BY random() LIMIT $2`,
+    [FEATURED_POOL_SIZE, bounded],
+  );
+  return rows.map(mapAlbumSummary);
+}
+
+/** Visible lenses in display order, each with its member count and first covers. */
+export async function getLenses(): Promise<CatalogLens[]> {
+  const cached = lensCache.get('lenses');
+  if (cached) return cached;
+  return lensRequests.run('lenses', async () => {
+    const rows = await query(
+      `SELECT l.id, l.title, l.member_count,
+         (SELECT coalesce(json_agg(json_build_object(
+              'id', a.id, 'title', a.title, 'artistName', a.artist_name, 'artworkUrl', a.artwork_url) ORDER BY m.rank), '[]'::json)
+            FROM catalog.album_lenses m JOIN catalog.albums a ON a.id = m.album_id
+           WHERE m.lens_id = l.id AND m.rank <= $1) AS previews
+       FROM catalog.lenses l WHERE l.visible ORDER BY l.position`,
+      [LENS_PREVIEW_COUNT],
     );
-    return;
-  }
-
-  try {
-    const rows = uniqueAlbums.map((album) => ({
-      itunes_collection_id: album.itunesCollectionId,
-      itunes_artist_id: album.itunesArtistId,
-      title: album.title,
-      normalized_title: album.normalizedTitle,
-      artist_name: album.artistName,
-      normalized_artist_name: album.normalizedArtistName,
-      genre: album.genre,
-      styles: album.styles || [],
-      label: album.label,
-      release_date: album.releaseDate,
-      release_year: album.releaseYear,
-      country: album.country,
-      track_count: album.trackCount,
-      explicitness: album.explicitness,
-      price: album.price,
-      currency: album.currency,
-      artwork_url: album.artworkUrl,
-      artwork_source: album.artworkSource,
-      store_url: album.storeUrl,
-      dominant_palette: album.dominantPalette,
-      visual_features: album.visualFeatures,
-      embedding: album.embedding,
-      embedding_model: album.embeddingModel,
-      embedding_version: album.embeddingVersion,
-      feature_extraction_version: album.featureExtractionVersion,
-      scoring_version: album.scoringVersion,
-      perceptual_hash: album.perceptualHash,
-      artwork_checksum: album.artworkChecksum,
-      visual_analysis_status: album.visualAnalysisStatus || 'fallback',
-      visual_analysis_error: album.visualAnalysisError,
-      updated_at: new Date().toISOString(),
+    const lenses = rows.map((row) => ({
+      id: text(row.id),
+      title: text(row.title),
+      memberCount: Number(row.member_count) || 0,
+      previews: json<CatalogRow[]>(row.previews, []).map((preview) => ({
+        itunesCollectionId: albumId(preview),
+        title: text(preview.title),
+        artistName: text(preview.artistName),
+        artworkUrl: text(preview.artworkUrl),
+      })),
     }));
-
-    const { error } = await supabase
-      .from('albums')
-      .upsert(rows, { onConflict: 'itunes_collection_id' });
-
-    if (error) throw error;
-  } catch (error) {
-    console.error('Supabase save albums failed:', error);
-  }
+    lensCache.set('lenses', lenses);
+    return lenses;
+  });
 }
 
-export async function saveSimilarityResultsToCache(
-  queryAlbum: Album,
-  tiers: RecommendationTiers,
-  scoringVersion: string,
-): Promise<void> {
-  const candidateAlbums = Array.from(new Map(
-    Object.values(tiers)
-      .flat()
-      .map((result) => [result.album.itunesCollectionId, result.album] as const),
-  ).values());
-  const rows = Object.entries(tiers).flatMap(([mode, results]) =>
-    results.map((result) => ({
-      // iTunes collection IDs are stable across seed and Supabase records.
-      source_album_id: queryAlbum.itunesCollectionId,
-      candidate_album_id: result.album.itunesCollectionId,
-      mode,
-      visual_score: result.visualScore,
-      visual_confidence: result.visualConfidence,
-      music_score: result.musicScore,
-      music_confidence: result.musicConfidence,
-      final_score: result.finalScore,
-      final_confidence: result.finalConfidence,
-      component_scores: result.componentScores,
-      eligibility_version: scoringVersion,
-      scoring_version: scoringVersion,
-      calculated_at: new Date().toISOString(),
-    }))
+// -------------------------------------------------------------------- search
+
+/**
+ * Search candidates for a normalised query (see `normalizeSearchText`): rows
+ * containing every query token come first, then trigram (typo-tolerant)
+ * matches, each ordered by word similarity and popularity.
+ */
+export async function findSearchCandidates(normalizedQuery: string, limit: number): Promise<AlbumSummary[]> {
+  const tokens = normalizedQuery.split(' ').filter(Boolean);
+  if (!tokens.length) return [];
+  const patterns = tokens.map((token) => `%${escapeLike(token)}%`);
+  const rows = await query(
+    `SELECT ${SUMMARY_COLUMNS}
+       FROM catalog.albums a
+      WHERE a.search_text LIKE ALL ($2::text[]) OR $1 <% a.search_text
+      ORDER BY (a.search_text LIKE ALL ($2::text[])) DESC, word_similarity($1, a.search_text) DESC, a.popularity DESC, a.id
+      LIMIT $3`,
+    [normalizedQuery, patterns, Math.max(1, Math.min(Math.floor(limit) || 50, 200))],
   );
-
-  const supabase = await getSupabaseClient(true);
-  if (!supabase) {
-    console.warn('Supabase similarity cache disabled: configure a server write key.');
-    return;
-  }
-
-  const { error: deleteError } = await supabase
-    .from('album_similarity_cache')
-    .delete()
-    .eq('source_album_id', queryAlbum.itunesCollectionId)
-    .eq('scoring_version', scoringVersion);
-  if (deleteError) {
-    console.error('Supabase stale similarity cache replacement failed:', deleteError);
-    return;
-  }
-  if (rows.length === 0) return;
-
-  if (candidateAlbums.length > 0) {
-    const metadataRows = candidateAlbums.map((album) => ({
-      itunes_collection_id: album.itunesCollectionId,
-      itunes_artist_id: album.itunesArtistId,
-      title: album.title,
-      normalized_title: album.normalizedTitle,
-      artist_name: album.artistName,
-      normalized_artist_name: album.normalizedArtistName,
-      genre: album.genre,
-      styles: album.styles || [],
-      label: album.label,
-      release_date: album.releaseDate || null,
-      release_year: album.releaseYear,
-      country: album.country,
-      track_count: album.trackCount,
-      explicitness: album.explicitness,
-      artwork_url: album.artworkUrl,
-      artwork_source: album.artworkSource,
-      store_url: album.storeUrl,
-    }));
-    const { error: albumError } = await supabase
-      .from('albums')
-      .upsert(metadataRows, { onConflict: 'itunes_collection_id' });
-    if (albumError) {
-      console.warn('Supabase recommendation candidate metadata save failed:', albumError);
-    }
-  }
-
-  const { error } = await supabase
-    .from('album_similarity_cache')
-    .upsert(rows, { onConflict: 'source_album_id,candidate_album_id,mode,scoring_version' });
-  if (error) console.error('Supabase similarity cache save failed:', error);
-}
-
-const CACHEABLE_SEARCH_MODES: SearchMode[] = ['art_style', 'balanced', 'music_relation'];
-
-function numericScore(value: unknown, fallback: number = 0): number {
-  const score = Number(value);
-  return Number.isFinite(score) ? score : fallback;
-}
-
-function nullableNumericScore(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  const score = Number(value);
-  return Number.isFinite(score) ? score : null;
-}
-
-export async function getSimilarityResultsFromCache(
-  queryAlbum: Album,
-  scoringVersion: string,
-  limit: number = 18,
-): Promise<RecommendationTiers | null> {
-  const supabase = await getSupabaseClient();
-  if (!supabase) return null;
-
-  try {
-    const cacheRowsByMode = await Promise.all(CACHEABLE_SEARCH_MODES.map(async (mode) => {
-      const { data, error } = await supabase
-        .from('album_similarity_cache')
-        .select('candidate_album_id,mode,visual_score,visual_confidence,music_score,music_confidence,final_score,final_confidence,component_scores,calculated_at')
-        .eq('source_album_id', queryAlbum.itunesCollectionId)
-        .eq('scoring_version', scoringVersion)
-        .eq('mode', mode)
-        .order('final_score', { ascending: false })
-        .limit(limit);
-      if (error) throw error;
-      return data || [];
-    }));
-    const cacheRows = cacheRowsByMode.flat();
-
-    if (!cacheRows?.length) return null;
-
-    const candidateIds: number[] = Array.from(new Set<number>(
-      cacheRows
-        .map((row: any) => Number(row.candidate_album_id))
-        .filter((id: number) => Number.isFinite(id)),
-    ));
-    if (candidateIds.length === 0) return null;
-
-    const { data: albumRows, error: albumError } = await supabase
-      .from('albums')
-      .select(DISPLAY_ALBUM_COLUMNS)
-      .in('itunes_collection_id', candidateIds);
-    if (albumError) throw albumError;
-
-    const albumsById = new Map<number, Album>();
-    for (const row of albumRows || []) {
-      try {
-        const album = mapSupabaseAlbumRow(row);
-        albumsById.set(album.itunesCollectionId, album);
-      } catch (error) {
-        console.warn('Skipping malformed cached recommendation album:', error);
-      }
-    }
-    if (candidateIds.some((id) => !albumsById.has(id))) return null;
-
-    const tiers: RecommendationTiers = {
-      art_style: [],
-      balanced: [],
-      music_relation: [],
-    };
-
-    for (const row of cacheRows) {
-      const mode = row.mode as SearchMode;
-      if (!CACHEABLE_SEARCH_MODES.includes(mode) || tiers[mode].length >= limit) continue;
-      const album = albumsById.get(Number(row.candidate_album_id));
-      if (!album) return null;
-
-      const visualScore = nullableNumericScore(row.visual_score);
-      const musicScore = nullableNumericScore(row.music_score);
-      const explanation = generateMatchExplanation(
-        queryAlbum,
-        album,
-        visualScore || 0,
-        musicScore || 0,
-        mode,
-      );
-      const queryPalette = queryAlbum.dominantPalette?.map((color) => color.hex) || [];
-      const candidatePalette = album.dominantPalette?.map((color) => color.hex) || [];
-
-      tiers[mode].push({
-        album,
-        finalScore: numericScore(row.final_score),
-        finalConfidence: numericScore(row.final_confidence),
-        visualScore,
-        visualConfidence: numericScore(row.visual_confidence),
-        musicScore,
-        musicConfidence: numericScore(row.music_confidence),
-        componentScores: parseJson(row.component_scores, {
-          embedding: null,
-          color: null,
-          layout: null,
-          typography: null,
-          complexity: null,
-          medium: null,
-        }),
-        matchReasons: explanation.reasons,
-        explanation: explanation.explanation,
-        sharedAttributes: explanation.sharedAttrs,
-        paletteComparison: queryPalette.length && candidatePalette.length
-          ? { query: queryPalette, candidate: candidatePalette }
-          : undefined,
-      });
-    }
-
-    return CACHEABLE_SEARCH_MODES.some((mode) => tiers[mode].length > 0) ? tiers : null;
-  } catch (error) {
-    console.warn('Supabase similarity cache read failed; recalculating:', error);
-    return null;
-  }
-}
-
-export async function getSimilarAlbumsFromDb(
-  queryAlbum: Album,
-  mode: SearchMode = 'art_style',
-  candidatePool: Album[] = [],
-  lastFmScores: Record<number, number> = {},
-  limit: number = 18,
-): Promise<SimilarityResult[]> {
-  const catalogAlbums = await getCatalogCandidates(queryAlbum);
-  const allCandidates = new Map<number, Album>();
-
-  for (const album of [...catalogAlbums, ...candidatePool]) {
-    if (album.itunesCollectionId !== queryAlbum.itunesCollectionId) {
-      allCandidates.set(album.itunesCollectionId, album);
-    }
-  }
-
-  return rankDistinctRecommendationTiers(queryAlbum, Array.from(allCandidates.values()), lastFmScores, limit)[mode];
-}
-
-// Kept for callers that explicitly need the bundled fallback catalog.
-export async function getAllSeedAlbums(): Promise<Album[]> {
-  await ensureSeedsLoaded();
-  return Array.from(memoryStore.values());
+  return rows.map(mapAlbumSummary);
 }

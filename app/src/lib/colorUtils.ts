@@ -336,6 +336,9 @@ function calculatePaletteTransportDistance(
 ): number {
   const source = palette1.map(({ color, weight }) => ({ lab: color.lab, remaining: weight }));
   const target = palette2.map(({ color, weight }) => ({ lab: color.lab, remaining: weight }));
+  // CIEDE2000 is the expensive part and the pairwise distances never change,
+  // so compute the matrix once instead of on every greedy step.
+  const distances = source.map(({ lab }) => target.map((other) => cielabDistance(lab, other.lab)));
   let totalDistance = 0;
   let transportedWeight = 0;
 
@@ -348,7 +351,7 @@ function calculatePaletteTransportDistance(
       if (source[sourceIndex].remaining <= 1e-9) continue;
       for (let targetIndex = 0; targetIndex < target.length; targetIndex += 1) {
         if (target[targetIndex].remaining <= 1e-9) continue;
-        const distance = cielabDistance(source[sourceIndex].lab, target[targetIndex].lab);
+        const distance = distances[sourceIndex][targetIndex];
         if (distance < bestDistance) {
           bestDistance = distance;
           bestSource = sourceIndex;
@@ -516,6 +519,25 @@ function exploreColorFamily(hex: string): ExploreColorFamily {
   return 'pink';
 }
 
+/** Largest share of palette weight in coloured (non-grey) swatches that a
+ * cover may have and still count as Monochrome. */
+export const MONOCHROME_MAX_CHROMATIC_SHARE = 0.2;
+
+/** Share of palette weight held by swatches with visible colour (chroma ≥ 12,
+ * the same cut `exploreColorFamily` uses for grey). */
+export function chromaticWeightShare(palette: DominantColor[]): number {
+  let total = 0;
+  let chromatic = 0;
+  for (const color of palette) {
+    if (!/^#[0-9a-f]{6}$/i.test(color.hex)) continue;
+    const weight = Number.isFinite(color.weight) && color.weight > 0 ? color.weight : 0;
+    const [, a, b] = rgbToLab(...hexToRgb(color.hex));
+    total += weight;
+    if (Math.sqrt(a * a + b * b) >= 12) chromatic += weight;
+  }
+  return total > 0 ? chromatic / total : 0;
+}
+
 /** Match a selected Explore color against any dominant palette swatch. */
 export function matchesColorFilter(targetHex: string, palette: DominantColor[]): boolean {
   if (!targetHex || !palette.length) return false;
@@ -526,6 +548,12 @@ export function matchesColorFilter(targetHex: string, palette: DominantColor[]):
   const rankedPalette = palette
     .filter((color) => /^#[0-9a-f]{6}$/i.test(color.hex))
     .sort((left, right) => (right.weight || 0) - (left.weight || 0));
+
+  // Monochrome means a black-and-white/grey cover, not any cover with a
+  // large dark area: a lime or red cover on black must not qualify.
+  if (targetFamily === 'monochrome' && chromaticWeightShare(rankedPalette) > MONOCHROME_MAX_CHROMATIC_SHARE) {
+    return false;
+  }
 
   return rankedPalette.some((color, index) => {
     // A tiny accent should not make a predominantly blue cover appear in the

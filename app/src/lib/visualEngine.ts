@@ -17,6 +17,11 @@ export const MIN_ART_STYLE_PALETTE_COMPATIBILITY = 0.60;
 export const MIN_BALANCED_PALETTE_COMPATIBILITY = 0.48;
 export const MIN_ART_STYLE_SCORE = 0.58;
 export const MIN_BALANCED_SCORE = 0.54;
+// Calibrated CLIP scores sit lower than the descriptor cosine they partly
+// replace, so pairs scored with CLIP use lower minimums. These keep the share
+// of albums with a full result list the same as before (2,000-album run).
+export const MIN_ART_STYLE_SCORE_WITH_CLIP = 0.54;
+export const MIN_BALANCED_SCORE_WITH_CLIP = 0.46;
 export const MAX_ART_STYLE_HUE_DISTANCE = 45;
 
 export function isRecommendationConfidenceEligible(confidence: number): boolean {
@@ -33,6 +38,30 @@ function hasPalette(album: Album): boolean {
 
 function hasEmbedding(album: Album): boolean {
   return Array.isArray(album.embedding) && album.embedding.length > 0;
+}
+
+// CLIP cover similarity. Raw CLIP cosines between album covers sit in a narrow
+// band, so they are rescaled to the catalog's range: the median cosine of
+// random cover pairs maps to 0 and the 99.9th percentile to 1 (measured on
+// the 2,000-album catalog run). The bounds belong to one model, so CLIP is
+// used only when both albums carry vectors from that model.
+export const CLIP_SIMILARITY_MODEL = 'ViT-B-32/laion2b_s34b_b79k';
+export const CLIP_SIMILARITY_FLOOR = 0.300;
+export const CLIP_SIMILARITY_CEILING = 0.598;
+
+function hasClipEmbedding(album: Album): boolean {
+  return album.clipModel === CLIP_SIMILARITY_MODEL
+    && Array.isArray(album.clipEmbedding)
+    && album.clipEmbedding.length > 0;
+}
+
+/** Calibrated CLIP similarity in [0, 1]; vectors must be L2-normalised. */
+export function calculateClipSimilarity(vecA?: number[], vecB?: number[]): number {
+  if (!vecA || !vecB || vecA.length === 0 || vecA.length !== vecB.length) return 0;
+  let dot = 0;
+  for (let i = 0; i < vecA.length; i += 1) dot += vecA[i] * vecB[i];
+  if (!Number.isFinite(dot)) return 0;
+  return clamp01((dot - CLIP_SIMILARITY_FLOOR) / (CLIP_SIMILARITY_CEILING - CLIP_SIMILARITY_FLOOR));
 }
 
 function hasReleaseYear(album: Album): boolean {
@@ -403,6 +432,7 @@ export function calculatePaletteCompatibility(albumA: Album, albumB: Album): num
 interface VisualMeasurements {
   palette: number | null;
   embedding: number | null;
+  clip: number | null;
   medium: number | null;
   layout: number | null;
   typographyTexture: number | null;
@@ -413,12 +443,47 @@ interface VisualMeasurements {
   coverage: number;
 }
 
+// Pair measurements are pure but expensive (CIEDE2000 palette transport), and
+// one ranking call measures the same pair several times: once per mode, again
+// for confidence, and again in MMR diversification. The cache exists only
+// while a synchronous ranking call runs, so albums changed between calls are
+// never served stale measurements.
+let activeMeasurementCache: WeakMap<Album, WeakMap<Album, VisualMeasurements>> | null = null;
+
+function withMeasurementCache<T>(run: () => T): T {
+  if (activeMeasurementCache) return run();
+  activeMeasurementCache = new WeakMap();
+  try {
+    return run();
+  } finally {
+    activeMeasurementCache = null;
+  }
+}
+
 function buildVisualMeasurements(albumA: Album, albumB: Album): VisualMeasurements {
+  if (!activeMeasurementCache) return computeVisualMeasurements(albumA, albumB);
+  let byCandidate = activeMeasurementCache.get(albumA);
+  if (!byCandidate) {
+    byCandidate = new WeakMap();
+    activeMeasurementCache.set(albumA, byCandidate);
+  }
+  let measured = byCandidate.get(albumB);
+  if (!measured) {
+    measured = computeVisualMeasurements(albumA, albumB);
+    byCandidate.set(albumB, measured);
+  }
+  return measured;
+}
+
+function computeVisualMeasurements(albumA: Album, albumB: Album): VisualMeasurements {
   const palette = hasVisualPairEvidence(albumA, albumB, (album) => hasPalette(album) && hasColorProfile(album))
     ? calculatePaletteCompatibility(albumA, albumB)
     : null;
   const embedding = hasVisualPairEvidence(albumA, albumB, hasEmbedding)
     ? calculateCosineSimilarity(albumA.embedding, albumB.embedding)
+    : null;
+  const clip = hasClipEmbedding(albumA) && hasClipEmbedding(albumB)
+    ? calculateClipSimilarity(albumA.clipEmbedding, albumB.clipEmbedding)
     : null;
   const medium = hasVisualPairEvidence(albumA, albumB, hasMediumEvidence)
     ? calculateMediumSimilarity(albumA, albumB)
@@ -437,14 +502,30 @@ function buildVisualMeasurements(albumA: Album, albumB: Album): VisualMeasuremen
     { score: complexity, weight: 0.5 },
   ]).score || (typography !== null || complexity !== null ? 0 : null);
 
-  const artStyle = weightedAvailableScore([
+  // With CLIP on both covers it joins as its own signal and the others make
+  // room; without it the original weights apply unchanged.
+  const artStyle = weightedAvailableScore(clip !== null ? [
+    { score: palette, weight: 0.40 },
+    { score: clip, weight: 0.20 },
+    { score: embedding, weight: 0.12 },
+    { score: medium, weight: 0.12 },
+    { score: layout, weight: 0.08 },
+    { score: typographyTexture, weight: 0.08 },
+  ] : [
     { score: palette, weight: 0.48 },
     { score: embedding, weight: 0.20 },
     { score: medium, weight: 0.14 },
     { score: layout, weight: 0.10 },
     { score: typographyTexture, weight: 0.08 },
   ]);
-  const balancedVisual = weightedAvailableScore([
+  const balancedVisual = weightedAvailableScore(clip !== null ? [
+    { score: palette, weight: 0.34 },
+    { score: clip, weight: 0.22 },
+    { score: embedding, weight: 0.14 },
+    { score: medium, weight: 0.12 },
+    { score: layout, weight: 0.09 },
+    { score: typographyTexture, weight: 0.09 },
+  ] : [
     { score: palette, weight: 0.40 },
     { score: embedding, weight: 0.25 },
     { score: medium, weight: 0.15 },
@@ -455,6 +536,7 @@ function buildVisualMeasurements(albumA: Album, albumB: Album): VisualMeasuremen
   return {
     palette,
     embedding,
+    clip,
     medium,
     layout,
     typographyTexture,
@@ -733,6 +815,19 @@ export function rankSimilarAlbums(
   limit: number = 18,
   allowMultipleArtistAlbums: boolean = false
 ): SimilarityResult[] {
+  return withMeasurementCache(() => rankSimilarAlbumsUncached(
+    queryAlbum, candidates, mode, lastFmSimilarScores, limit, allowMultipleArtistAlbums,
+  ));
+}
+
+function rankSimilarAlbumsUncached(
+  queryAlbum: Album,
+  candidates: Album[],
+  mode: SearchMode,
+  lastFmSimilarScores: Record<number, number>,
+  limit: number,
+  allowMultipleArtistAlbums: boolean,
+): SimilarityResult[] {
   // Exclude source identity, duplicate artwork, and visual records that do not
   // meet the verified data contract. Music Relation deliberately keeps distinct
   // releases by the same artist because that is meaningful music evidence.
@@ -775,11 +870,11 @@ export function rankSimilarAlbums(
       ? hasRequiredVisualEvidence &&
         isPaletteFamilyCompatible(queryAlbum, candidate) &&
         (visual.palette ?? 0) >= MIN_ART_STYLE_PALETTE_COMPATIBILITY &&
-        finalScore >= MIN_ART_STYLE_SCORE
+        finalScore >= (visual.clip !== null ? MIN_ART_STYLE_SCORE_WITH_CLIP : MIN_ART_STYLE_SCORE)
       : mode === 'balanced'
         ? hasRequiredVisualEvidence &&
           (visual.palette ?? 0) >= MIN_BALANCED_PALETTE_COMPATIBILITY &&
-          finalScore >= MIN_BALANCED_SCORE
+          finalScore >= (visual.clip !== null ? MIN_BALANCED_SCORE_WITH_CLIP : MIN_BALANCED_SCORE)
         : true;
     const passesMusicEligibility = mode !== 'music_relation' ||
       music.evidenceCount >= 2 || music.hasStrongArtistAffinity;
@@ -812,6 +907,7 @@ export function rankSimilarAlbums(
         typography: mode === 'music_relation' ? null : visual.typography,
         complexity: mode === 'music_relation' ? null : visual.complexity,
         medium: mode === 'music_relation' ? null : visual.medium,
+        ...(mode !== 'music_relation' && visual.clip !== null ? { clip: visual.clip } : {}),
       },
       matchReasons: reasons,
       explanation,
@@ -830,8 +926,19 @@ export function rankSimilarAlbums(
   const artistCounts: Record<string, number> = {};
   const lambda = mode === 'art_style' ? 0.82 : mode === 'balanced' ? 0.80 : 0.85;
   const pool = [...scoredItems];
+  // maxSimToSelected[i] = highest similarity of pool[i] to any selected item.
+  // Updated incrementally against each newly chosen item only, which gives
+  // the same result as rescanning all selected items on every pick.
+  const maxSimToSelected: number[] = pool.map(() => 0);
 
   const maxAllowedPerArtist = allowMultipleArtistAlbums ? 3 : mode === 'music_relation' ? 2 : 1;
+  const pairSimilarity = (left: Album, right: Album) => (
+    mode === 'art_style'
+      ? calculateArtStyleScore(left, right)
+      : mode === 'balanced'
+        ? calculateVisualScore(left, right)
+        : calculateMusicScore(left, right)
+  );
 
   while (pool.length > 0 && selected.length < limit) {
     let bestCandidateIdx = -1;
@@ -845,17 +952,7 @@ export function rankSimilarAlbums(
         continue;
       }
 
-      let maxSimToSelected = 0;
-      for (const sel of selected) {
-        const sim = mode === 'art_style'
-          ? calculateArtStyleScore(item.album, sel.album)
-          : mode === 'balanced'
-            ? calculateVisualScore(item.album, sel.album)
-            : calculateMusicScore(item.album, sel.album);
-        if (sim > maxSimToSelected) maxSimToSelected = sim;
-      }
-
-      const mmrScore = lambda * item.finalScore - (1 - lambda) * maxSimToSelected;
+      const mmrScore = lambda * item.finalScore - (1 - lambda) * maxSimToSelected[i];
 
       if (mmrScore > maxMMRScore) {
         maxMMRScore = mmrScore;
@@ -866,9 +963,18 @@ export function rankSimilarAlbums(
     if (bestCandidateIdx === -1) break;
 
     const chosen = pool.splice(bestCandidateIdx, 1)[0];
+    maxSimToSelected.splice(bestCandidateIdx, 1);
     const artist = chosen.album.normalizedArtistName;
     artistCounts[artist] = (artistCounts[artist] || 0) + 1;
     selected.push(chosen);
+    if (selected.length >= limit) break;
+
+    for (let i = 0; i < pool.length; i++) {
+      // Artist counts only grow, so capped artists can never be picked again.
+      if ((artistCounts[pool[i].album.normalizedArtistName] || 0) >= maxAllowedPerArtist) continue;
+      const sim = pairSimilarity(pool[i].album, chosen.album);
+      if (sim > maxSimToSelected[i]) maxSimToSelected[i] = sim;
+    }
   }
 
   return selected;
@@ -880,9 +986,10 @@ export function rankDistinctRecommendationTiers(
   lastFmSimilarScores: Record<number, number> = {},
   limit: number = 18
 ): RecommendationTiers {
-  return {
+  // One cache across all three modes: they measure the same pairs.
+  return withMeasurementCache(() => ({
     art_style: rankSimilarAlbums(queryAlbum, candidates, 'art_style', lastFmSimilarScores, limit),
     balanced: rankSimilarAlbums(queryAlbum, candidates, 'balanced', lastFmSimilarScores, limit),
     music_relation: rankSimilarAlbums(queryAlbum, candidates, 'music_relation', lastFmSimilarScores, limit),
-  };
+  }));
 }

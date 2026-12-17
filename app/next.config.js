@@ -51,14 +51,7 @@ const nextConfig = {
       },
     ],
   },
-  serverExternalPackages: ['@xenova/transformers', 'sharp', 'pg'],
-  webpack: (config) => {
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      'onnxruntime-node$': false,
-    };
-    return config;
-  },
+  serverExternalPackages: ['sharp', 'pg'],
 };
 
 module.exports = nextConfig;

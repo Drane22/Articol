@@ -146,6 +146,16 @@ npm run catalog:populate -- --target-albums=2000 --target-cache=5000
 
 The worker fetches album artwork in-memory, extracts visual embeddings and palettes, and uploads the numeric vectors to Supabase without saving temporary image files to disk.
 
+Discovery browsing is read-only: it no longer populates or analyzes albums during
+page loads. Use the population worker or authenticated indexing endpoint to add
+verified artwork. `/api/discover` returns 48 covers by default (`limit` up to 96),
+with `count` and `nextOffset` for pagination; Explore provides a Load more button.
+Forced similarity rebuilds (`rebuild=1`) require the `INDEXING_SECRET` bearer
+credential, which the worker already supplies.
+
+See [Supabase maintenance](app/db/MAINTENANCE.md) for read-only usage diagnostics
+and the optional migration for bounded cleanup of obsolete cache versions.
+
 ---
 
 ## API Reference

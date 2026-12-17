@@ -1,0 +1,100 @@
+{
+  "_comment": "Curated Explore lenses, scored offline by CLIP (stage 6). score = mean(cos to positive) - mean(cos to negative). A cover joins a lens when its score is at least zMin standard deviations above the catalog mean for that lens, above minMargin, and passes every condition. Conditions read the stage-5 features: a visual_features key (dot path) or the derived chromaticShare (palette weight in coloured swatches). Edit prompts here and rerun --stages=clip,lenses: only changed prompts are re-encoded.",
+  "defaults": { "zMin": 1.5, "minMargin": 0 },
+  "minMembersToShow": 24,
+  "lenses": [
+    {
+      "id": "quiet-minimalism",
+      "title": "Quiet Minimalism",
+      "positive": ["a minimalist album cover with lots of empty space", "a simple album cover with a single small object on a plain background"],
+      "negative": ["a busy, cluttered album cover full of detail", "a crowded collage of many images"],
+      "conditions": [{ "feature": "visualEntropy", "max": 0.45 }]
+    },
+    {
+      "id": "dreamlike-portraits",
+      "title": "Dreamlike Portraits",
+      "positive": ["a soft, hazy, dreamy portrait photograph of a person", "a blurred ethereal portrait with soft light"],
+      "negative": ["a sharp studio headshot with flat lighting", "an illustration or drawing"]
+    },
+    {
+      "id": "hand-drawn-worlds",
+      "title": "Hand-Drawn Worlds",
+      "positive": ["a hand-drawn illustration", "a painted artwork, a painting", "a cartoon drawing of an imaginary world"],
+      "negative": ["a photograph", "a portrait photo of a person"]
+    },
+    {
+      "id": "brutalist-type",
+      "title": "Brutalist Type",
+      "positive": ["a bold typographic poster made only of large text", "an album cover that is just big block letters"],
+      "negative": ["a photograph of a person", "an illustration or painting"]
+    },
+    {
+      "id": "analog-grain",
+      "title": "Analog Grain",
+      "positive": ["a grainy film photograph", "a 35mm analog photo with film grain", "a faded vintage snapshot"],
+      "negative": ["a clean digital render", "a crisp modern studio photograph"]
+    },
+    {
+      "id": "maximalist-collage",
+      "title": "Maximalist Collage",
+      "positive": ["a dense collage of many images", "a busy cut-and-paste collage of photos and shapes"],
+      "negative": ["a minimalist cover with empty space", "a single portrait photograph"]
+    },
+    {
+      "id": "geometric-order",
+      "title": "Geometric Order",
+      "positive": ["a flat abstract graphic design made of geometric shapes", "a symmetrical pattern of circles, triangles and lines", "a simple geometric symbol on a plain background"],
+      "negative": ["a photograph", "a photograph of a person", "a painting of a landscape", "a hand-drawn illustration"]
+    },
+    {
+      "id": "black-and-white-photography",
+      "title": "Black & White Photography",
+      "positive": ["a black and white photograph", "a monochrome photo of a person"],
+      "negative": ["a colourful illustration", "text on a plain background"],
+      "conditions": [{ "feature": "chromaticShare", "max": 0.2 }]
+    },
+    {
+      "id": "neon-nocturne",
+      "title": "Neon Nocturne",
+      "positive": ["neon lights at night", "glowing colourful light in darkness"],
+      "negative": ["a daylight photograph", "a black and white photograph"],
+      "conditions": [{ "feature": "colorProfile.meanLightness", "max": 0.45 }]
+    },
+    {
+      "id": "stage-and-spotlight",
+      "title": "Stage & Spotlight",
+      "positive": ["a performer alone in a spotlight on a dark stage", "a theatrical stage with red curtains and spotlights", "a rock band playing guitars on a concert stage"],
+      "negative": ["a posed studio portrait of a person", "an illustration or painting", "text on a plain background", "a landscape photograph", "a daylight outdoor photo"]
+    },
+    {
+      "id": "open-landscapes",
+      "title": "Open Landscapes",
+      "positive": ["a wide landscape with a big sky", "the ocean, a desert or mountains stretching to the horizon"],
+      "negative": ["a close-up portrait of a person", "a city street"]
+    },
+    {
+      "id": "surreal-composites",
+      "title": "Surreal Composites",
+      "positive": ["a surreal dreamlike impossible scene", "a strange photo montage that could not exist in reality"],
+      "negative": ["an ordinary portrait photograph", "plain text on a background"]
+    },
+    {
+      "id": "retro-print",
+      "title": "Retro Print",
+      "positive": ["a vintage 1970s print design", "a retro graphic design poster"],
+      "negative": ["a modern digital photograph", "a modern 3D render"]
+    },
+    {
+      "id": "cities-and-architecture",
+      "title": "Cities & Architecture",
+      "positive": ["buildings and architecture", "a city street with buildings", "a city skyline"],
+      "negative": ["a portrait of a person", "nature with no buildings"]
+    },
+    {
+      "id": "flora-and-fauna",
+      "title": "Flora & Fauna",
+      "positive": ["a close-up photograph of flowers", "an animal as the main subject of the picture", "a photo of a dog, a cat, a horse or a bird", "lush green plants and leaves"],
+      "negative": ["a portrait of a person", "plain text on a background", "a city street", "an abstract pattern"]
+    }
+  ]
+}

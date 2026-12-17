@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+import { baseTitle, displayTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity, upcVariants, albumMatchScore, MATCH_THRESHOLD } from '../pipeline/lib/normalize.mjs';
+import { collapseEditions, selectWithCap, popularityScore, matchReleaseGroup, isExcludedReleaseGroup, adjustedDeezerFans, DEEZER_HOME_MARKET_FACTOR } from '../pipeline/stages/popularity.mjs';
+import { chooseSearchedArtist } from '../pipeline/stages/enrich.mjs';
+import { assignResults, itunesArtwork } from '../pipeline/stages/resolve.mjs';
+import { imageExtension } from '../pipeline/stages/artwork.mjs';
+import { colorFamilies, decodeDescriptor, encodeDescriptor } from '../pipeline/stages/features.mjs';
+import { EXPLORE_COLORS } from '../src/lib/exploreColors';
+import { nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
+import { lensScore, passesConditions, selectMembers } from '../pipeline/stages/lenses.mjs';
+import { matchesColorFilter } from '../src/lib/colorUtils';
+import { RateLimiter } from '../pipeline/lib/http.mjs';
+
+describe('catalog pipeline normalisation', () => {
+  it('strips edition qualifiers from album titles', () => {
+    expect(baseTitle('Discovery (Remastered 2021)')).toBe('discovery');
+    expect(baseTitle('Rumours [Super Deluxe Edition]')).toBe('rumours');
+    expect(baseTitle('OK Computer - 20th Anniversary Edition')).toBe('ok computer');
+    expect(baseTitle('Random Access Memories')).toBe('random access memories');
+    expect(isEditionTitle('Abbey Road (Deluxe)')).toBe(true);
+    expect(isEditionTitle('Abbey Road')).toBe(false);
+  });
+
+  it('keeps meaningful parentheses that are not editions', () => {
+    expect(baseTitle('(What\'s the Story) Morning Glory?')).toBe('what s the story morning glory');
+  });
+
+  it('flags filler releases', () => {
+    expect(isJunkRelease('Karaoke Hits of the 80s', 'Some Artist')).toBe(true);
+    expect(isJunkRelease('Now That\'s What I Call Music', 'Various Artists')).toBe(true);
+    expect(isJunkRelease('Blue', 'Joni Mitchell')).toBe(false);
+  });
+
+  it('scores fuzzy matches', () => {
+    expect(similarity('Ben&Ben', 'Ben and Ben')).toBe(1);
+    expect(similarity('Discovery', 'Homework')).toBeLessThan(0.3);
+    expect(albumMatchScore(
+      { title: 'Discovery', artist: 'Daft Punk' },
+      { title: 'Discovery (Remastered)', artist: 'Daft Punk' },
+    )).toBeGreaterThanOrEqual(MATCH_THRESHOLD);
+  });
+
+  it('produces both UPC-A and EAN spellings', () => {
+    expect(upcVariants('724384960650')).toEqual(['724384960650', '0724384960650']);
+    expect(upcVariants('0724384960650')).toEqual(['0724384960650', '724384960650']);
+    expect(upcVariants('')).toEqual([]);
+  });
+});
+
+describe('catalog pipeline selection', () => {
+  it('prefers the plain edition unless a reissue has clearly more fans', () => {
+    const plainWins = collapseEditions([
+      { title: 'Rumours (Deluxe)', baseTitle: 'rumours', fans: 1000 },
+      { title: 'Rumours', baseTitle: 'rumours', fans: 900 },
+    ]);
+    expect(plainWins.map((album: { title: string }) => album.title)).toEqual(['Rumours']);
+
+    const reissueWins = collapseEditions([
+      { title: 'Rumours', baseTitle: 'rumours', fans: 100 },
+      { title: 'Rumours (Remastered)', baseTitle: 'rumours', fans: 5000 },
+    ]);
+    expect(reissueWins.map((album: { title: string }) => album.title)).toEqual(['Rumours (Remastered)']);
+  });
+
+  it('caps albums per artist while filling by score', () => {
+    const albums = [
+      { id: 1, artistId: 'a', score: 9 },
+      { id: 2, artistId: 'a', score: 8 },
+      { id: 3, artistId: 'a', score: 7 },
+      { id: 4, artistId: 'b', score: 6 },
+    ];
+    expect(selectWithCap(albums, 3, 2).map((album: { id: number }) => album.id)).toEqual([1, 2, 4]);
+  });
+
+  it('ranks album signals above artist reach', () => {
+    const popularAlbum = popularityScore({ albumFans: 100_000, artistFans: 1_000, lbAlbumListens: 500_000, lbArtistListens: 600_000 });
+    const famousArtistObscureAlbum = popularityScore({ albumFans: 100, artistFans: 1_000_000, lbAlbumListens: 0, lbArtistListens: 50_000_000 });
+    expect(popularAlbum).toBeGreaterThan(famousArtistObscureAlbum);
+  });
+
+  it('does not let one service decide alone', () => {
+    // Huge on Deezer only (regional skew) vs strong on both services.
+    const deezerOnly = popularityScore({ albumFans: 1_000_000, artistFans: 3_000_000, lbAlbumListens: 5_000, lbArtistListens: 50_000 });
+    const broadlyKnown = popularityScore({ albumFans: 200_000, artistFans: 3_000_000, lbAlbumListens: 10_000_000, lbArtistListens: 100_000_000 });
+    expect(broadlyKnown).toBeGreaterThan(deezerOnly);
+  });
+
+  it('filters greatest-hits compilations but keeps studio albums', () => {
+    for (const title of ['Greatest Hits', 'The Best of 2Pac', 'ABBA Gold', 'Abba Gold Anniversary Edition', 'Elvis 30 #1 Hits',
+      '#1 to Infinity', 'The Immaculate Collection', 'B-sides & Rarities', 'Anthology', 'The Singles 86-98',
+      'Rivermaya Greatest Hits 2006 (The Ultimate Collection)']) {
+      expect(isCompilationTitle(title), title).toBe(true);
+    }
+    for (const title of ['Golden Hour', 'Back In Black', 'Night Songs', 'Discovery', 'Collected Works', 'Essentially Fictional']) {
+      expect(isCompilationTitle(title), title).toBe(false);
+    }
+  });
+
+  it('matches Deezer titles to ListenBrainz release groups', () => {
+    const groups = [
+      { base_name: 'back in black', listens: 900, release_group_mbid: 'a', first_release_date: '1980-07-25' },
+      { base_name: 'highway to hell', listens: 800, release_group_mbid: 'b', first_release_date: '1979-07-27' },
+    ];
+    expect(matchReleaseGroup('Back In Black (Remastered)', groups)?.first_release_date).toBe('1980-07-25');
+    expect(matchReleaseGroup('Power Up', groups)).toBeNull();
+  });
+
+  it('drops live and compilation release groups but keeps soundtracks and mixtapes', () => {
+    expect(isExcludedReleaseGroup({ type: 'Album', secondary_types: '' })).toBe(false);
+    expect(isExcludedReleaseGroup({ type: 'Album', secondary_types: 'Soundtrack' })).toBe(false);
+    expect(isExcludedReleaseGroup({ type: 'Album', secondary_types: 'Mixtape/Street' })).toBe(false);
+    expect(isExcludedReleaseGroup({ type: 'Album', secondary_types: 'Live' })).toBe(true);
+    expect(isExcludedReleaseGroup({ type: 'Album', secondary_types: 'Compilation,Live' })).toBe(true);
+    expect(isExcludedReleaseGroup({ type: 'EP', secondary_types: '' })).toBe(true);
+    expect(isExcludedReleaseGroup(null)).toBe(false);
+  });
+
+  it('discounts Deezer fans only in Deezer home markets', () => {
+    expect(adjustedDeezerFans(600000, 'FR')).toBe(600000 / DEEZER_HOME_MARKET_FACTOR);
+    expect(adjustedDeezerFans(600000, 'BE')).toBe(600000 / DEEZER_HOME_MARKET_FACTOR);
+    expect(adjustedDeezerFans(600000, 'US')).toBe(600000);
+    expect(adjustedDeezerFans(600000, null)).toBe(600000);
+    expect(adjustedDeezerFans(null, 'FR')).toBe(0);
+  });
+
+  it('prefers the studio release group when titles tie', () => {
+    const groups = [
+      { base_name: 'parachutes', listens: 5000, type: 'Album', secondary_types: 'Live', release_group_mbid: 'live' },
+      { base_name: 'parachutes', listens: 900, type: 'Album', secondary_types: '', release_group_mbid: 'studio' },
+    ];
+    expect(matchReleaseGroup('Parachutes', groups)?.release_group_mbid).toBe('studio');
+  });
+});
+
+describe('catalog pipeline artist identity', () => {
+  it('rejects ambiguous same-name artists from a name search', () => {
+    const candidates = [
+      { id: 'us', name: 'Cinderella', country: 'US' },
+      { id: 'ph', name: 'Cinderella', country: 'PH' },
+    ];
+    expect(chooseSearchedArtist('Cinderella', candidates)).toBeNull();
+    expect(chooseSearchedArtist('Cinderella', candidates, { preferPhilippines: true })?.id).toBe('ph');
+    expect(chooseSearchedArtist('Eraserheads', [{ id: 'e', name: 'Eraserheads', country: 'PH' }])?.id).toBe('e');
+  });
+});
+
+describe('catalog pipeline resolution', () => {
+  it('maps unordered batch results back to their albums one-to-one', () => {
+    const albums = [
+      { deezer_id: 1, title: 'Discovery', artist_name: 'Daft Punk' },
+      { deezer_id: 2, title: 'American II: Unchained', artist_name: 'Johnny Cash' },
+      { deezer_id: 3, title: 'Unmatched Album', artist_name: 'Nobody' },
+    ];
+    const results = [
+      { collectionId: 20, collectionName: 'American II: Unchained', artistName: 'Johnny Cash' },
+      { collectionId: 10, collectionName: 'Discovery', artistName: 'Daft Punk' },
+    ];
+    const matches = assignResults(albums, results, 0.5);
+    const mapping = Object.fromEntries(matches.map((match: any) => [match.album.deezer_id, match.result.collectionId]));
+    expect(mapping).toEqual({ 1: 10, 2: 20 });
+  });
+
+  it('upgrades iTunes artwork URLs to 600px', () => {
+    expect(itunesArtwork('https://is1-ssl.mzstatic.com/image/thumb/a/b.jpg/100x100bb.jpg'))
+      .toBe('https://is1-ssl.mzstatic.com/image/thumb/a/b.jpg/600x600bb.jpg');
+  });
+
+  it('recognises image formats by magic bytes', () => {
+    expect(imageExtension(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('jpg');
+    expect(imageExtension(Buffer.from('<html>not an image</html>'))).toBeNull();
+  });
+});
+
+describe('pipeline rate limiter', () => {
+  it('spaces request starts by the configured interval', async () => {
+    let clock = 0;
+    const waits: number[] = [];
+    const limiter = new RateLimiter(100, {
+      now: () => clock,
+      wait: async (ms: number) => { waits.push(ms); },
+    });
+    await limiter.acquire();
+    await limiter.acquire();
+    await limiter.acquire();
+    expect(waits).toEqual([100, 200]);
+    clock = 1000;
+    await limiter.acquire();
+    expect(waits).toEqual([100, 200]);
+  });
+});
+
+describe('catalog display titles', () => {
+  it('removes edition qualifiers but keeps real title text and casing', () => {
+    expect(displayTitle('ANTI (Deluxe)')).toBe('ANTI');
+    expect(displayTitle('BEYONCÉ [Platinum Edition]')).toBe('BEYONCÉ');
+    expect(displayTitle('Mayonnaise - (15th Anniversary Remaster)')).toBe('Mayonnaise');
+    expect(displayTitle('Abbey Road (Remastered 2009)')).toBe('Abbey Road');
+    expect(displayTitle('Pebble House, Vol. 1: Kuwaderno')).toBe('Pebble House, Vol. 1: Kuwaderno');
+    expect(displayTitle("(What's the Story) Morning Glory?")).toBe("(What's the Story) Morning Glory?");
+  });
+
+  it("treats Taylor's Version as a distinct album, not an edition", () => {
+    expect(displayTitle("Fearless (Taylor's Version)")).toBe("Fearless (Taylor's Version)");
+    expect(baseTitle("Fearless (Taylor's Version)")).not.toBe(baseTitle('Fearless'));
+  });
+});
+
+describe('catalog features stage helpers', () => {
+  it('round-trips descriptors through Float32 blobs', () => {
+    const values = [0.5, -0.25, 0.125, 0];
+    expect(decodeDescriptor(encodeDescriptor(values))).toEqual(values);
+  });
+
+  it('assigns slider colours with the app matcher', () => {
+    const palette = [
+      { hex: '#2563eb', weight: 0.7, lab: [0, 0, 0] as [number, number, number] },
+      { hex: '#f8fafc', weight: 0.3, lab: [0, 0, 0] as [number, number, number] },
+    ];
+    const families = colorFamilies(palette, EXPLORE_COLORS, matchesColorFilter);
+    expect(families).toContain('blue');
+    expect(families).not.toContain('red');
+  });
+});
+
+describe('catalog lenses and ranking helpers', () => {
+  it('scores lenses as positive minus negative similarity', () => {
+    expect(lensScore([1, 0], [[1, 0]], [[0, 1]])).toBeCloseTo(1);
+    expect(lensScore([0, 1], [[1, 0]], [[0, 1]])).toBeCloseTo(-1);
+  });
+
+  it('checks feature conditions, failing on missing facts', () => {
+    const conditions = [{ feature: 'colorProfile.meanLightness', max: 0.45 }];
+    expect(passesConditions(conditions, { colorProfile: { meanLightness: 0.2 } })).toBe(true);
+    expect(passesConditions(conditions, { colorProfile: { meanLightness: 0.8 } })).toBe(false);
+    expect(passesConditions(conditions, {})).toBe(false);
+  });
+
+  it('marks only eligible high-z items as members', () => {
+    const items = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1].map((score, index) => ({ score, eligible: index !== 9 }));
+    const members = selectMembers(items, { zMin: 1.5, minMargin: 0 }).map((item: { member: boolean }) => item.member);
+    expect(members.filter(Boolean)).toHaveLength(1);
+    expect(members[8]).toBe(true);
+    expect(members[9]).toBe(false);
+  });
+
+  it('finds nearest rows by dot product, best first, excluding the query', () => {
+    const packed = packVectors([[1, 0], [0.9, 0.1], [0, 1], [0.6, 0.4]], 2);
+    expect(nearestRows(packed, 2, 0, 2)).toEqual([1, 3]);
+  });
+
+  it('turns Deezer related lists into symmetric artist scores', () => {
+    const scores = relatedArtistScores(new Map([[1, [2, 3]]]));
+    expect(scores.get('1:2')).toBeCloseTo(0.95);
+    expect(scores.get('2:1')).toBeCloseTo(0.95);
+    expect(scores.get('1:3')).toBeLessThan(0.95);
+    expect(scores.has('2:3')).toBe(false);
+  });
+});

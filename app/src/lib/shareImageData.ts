@@ -1,5 +1,4 @@
-import { getAlbumFromDb } from './db';
-import { getItunesAlbumById } from './itunes';
+import { getCatalogAlbum } from './db';
 import { normalizeStorefront } from './storefronts';
 import type { Album, VisualFeatures } from './types';
 import type { PaletteArtInputColor } from './paletteArtwork';
@@ -111,7 +110,7 @@ export async function resolvePaletteShareAlbumData(
   const collectionId = Number.parseInt(id, 10);
   let storedAlbum: Album | null = null;
   try {
-    if (Number.isFinite(collectionId)) storedAlbum = await getAlbumFromDb(collectionId);
+    if (Number.isFinite(collectionId)) storedAlbum = await getCatalogAlbum(collectionId);
   } catch {
     // Supplied palette context remains a deterministic offline fallback.
   }
@@ -136,40 +135,24 @@ export async function resolvePaletteShareAlbumData(
 
 export async function getShareAlbumData(id: string, country: string): Promise<ShareAlbumData> {
   const collectionId = Number.parseInt(id, 10);
-  let storedAlbum: Album | null = null;
-  let liveAlbum: Album | null = null;
+  let album: Album | null = null;
 
   try {
-    if (Number.isFinite(collectionId)) storedAlbum = await getAlbumFromDb(collectionId);
+    if (Number.isFinite(collectionId)) album = await getCatalogAlbum(collectionId);
   } catch {
-    // The public share route remains useful when storage is unavailable.
+    // The public share route stays useful when the catalog is unavailable.
   }
 
-  // A complete catalog row already contains the metadata, palette, and visual
-  // signature needed by both cover and generated-art shares.
-  if (storedAlbum?.dominantPalette?.length) {
-    return shareDataFromAlbum(storedAlbum, country);
-  }
-
-  try {
-    if (Number.isFinite(collectionId)) {
-      const liveResult = await getItunesAlbumById(collectionId, country, false);
-      liveAlbum = liveResult.album;
-    }
-  } catch {
-    // Stored catalog metadata remains a valid fallback when iTunes is unavailable.
-  }
-
-  const album = storedAlbum || liveAlbum;
-  const palette = paletteFromAlbum(album);
+  // A catalog row contains the metadata, palette and visual signature needed
+  // by both cover and generated-art shares.
+  if (album) return shareDataFromAlbum(album, country);
 
   return {
-    title: album?.title || 'Album artwork',
-    artistName: album?.artistName || 'Visual album discovery',
-    artworkUrl: artworkUrlFor(album),
-    releaseYear: album?.releaseYear || '',
-    country: normalizeStorefront(album?.country || country),
-    palette: palette.length > 0 ? palette : FALLBACK_SHARE_PALETTE,
-    visualFeatures: album?.visualFeatures,
+    title: 'Album artwork',
+    artistName: 'Visual album discovery',
+    artworkUrl: '',
+    releaseYear: '',
+    country: normalizeStorefront(country),
+    palette: FALLBACK_SHARE_PALETTE,
   };
 }
