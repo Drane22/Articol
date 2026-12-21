@@ -23,7 +23,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { createJiti } from 'jiti';
-import { deezerList } from '../lib/sources.mjs';
+import { deezerList, FailureStreak, isPermanentMiss } from '../lib/sources.mjs';
 import { catalogAlbumId, toAppAlbum } from '../lib/albumRecord.mjs';
 import { decodeDescriptor } from './features.mjs';
 import { CLIP_MODEL_ID } from './clip.mjs';
@@ -123,19 +123,29 @@ export function relatedArtistScores(relatedLists) {
   return scores;
 }
 
-async function fetchRelated(store, artistIds) {
+/** Deezer related artists per catalog artist. An artist is marked done
+ * only when Deezer answered; a streak of failures stops the stage, so a
+ * blocked network cannot leave the ranking without music similarity. */
+export async function fetchRelated(store, artistIds, { fetchList = deezerList, streak = new FailureStreak() } = {}) {
   const known = new Set(store.all('SELECT DISTINCT artist_deezer_id FROM artist_related_fetched').map((row) => row.artist_deezer_id));
   const pending = artistIds.filter((id) => !known.has(id));
   if (pending.length) log(`Reading Deezer related artists for ${pending.length} artists…`);
   let done = 0;
+  let failed = 0;
   for (const artistId of pending) {
-    let related = [];
+    let related;
     try {
-      related = await deezerList(`/artist/${artistId}/related`, RELATED_PER_ARTIST);
+      related = await fetchList(`/artist/${artistId}/related`, RELATED_PER_ARTIST);
     } catch (error) {
-      console.warn(`[rank] related of ${artistId}: ${error.message}`);
-      continue; // retried on the next run
+      if (!isPermanentMiss(error)) {
+        console.warn(`[rank] related of ${artistId}: ${error.message}`);
+        failed += 1;
+        streak.failure(error);
+        continue; // retried on the next run
+      }
+      related = [];
     }
+    streak.success();
     store.transaction(() => {
       related.forEach((artist, rank) => {
         store.run('INSERT OR REPLACE INTO artist_related(artist_deezer_id, related_deezer_id, rank) VALUES (?, ?, ?)', artistId, artist.id, rank);
@@ -145,6 +155,7 @@ async function fetchRelated(store, artistIds) {
     done += 1;
     if (done % 200 === 0) log(`related ${done}/${pending.length}`);
   }
+  if (failed) log(`Warning: related artists of ${failed} artists could not be read; rerun to retry them.`);
 }
 
 function readRelated(store) {

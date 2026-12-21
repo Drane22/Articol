@@ -12,7 +12,7 @@ import { assignResults, itunesArtwork } from '../pipeline/stages/resolve.mjs';
 import { imageExtension } from '../pipeline/stages/artwork.mjs';
 import { colorFamilies, decodeDescriptor, encodeDescriptor } from '../pipeline/stages/features.mjs';
 import { EXPLORE_COLORS } from '../src/lib/exploreColors';
-import { nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
+import { fetchRelated, nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
 import { lensScore, passesConditions, selectMembers } from '../pipeline/stages/lenses.mjs';
 import { matchesColorFilter } from '../src/lib/colorUtils';
 
@@ -322,5 +322,12 @@ describe('catalog popularity stage with a failing Deezer', () => {
       { deezer_id: 10, detail_fetched: 1, upc: '123' },
       { deezer_id: 11, detail_fetched: 0, upc: null },
     ]);
+  }));
+
+  it('stops reading related artists after a streak of refusals', () => withStore(async (store) => {
+    const fetchList = (pathname: string) => (pathname.startsWith('/artist/1/') ? Promise.resolve([{ id: 2 }]) : refused());
+    await expect(fetchRelated(store, [1, 2, 3, 4], { fetchList, streak: new FailureStreak(2) })).rejects.toThrow(/2 Deezer requests failed in a row/);
+    expect(store.all('SELECT artist_deezer_id FROM artist_related_fetched')).toEqual([{ artist_deezer_id: 1 }]);
+    expect(store.all('SELECT artist_deezer_id, related_deezer_id FROM artist_related')).toEqual([{ artist_deezer_id: 1, related_deezer_id: 2 }]);
   }));
 });
