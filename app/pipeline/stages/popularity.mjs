@@ -6,7 +6,7 @@
 // album details (UPC, label, genre) for the selected albums only.
 
 import fs from 'node:fs';
-import { deezer, deezerList } from '../lib/sources.mjs';
+import { deezer, deezerList, FailureStreak, isPermanentMiss } from '../lib/sources.mjs';
 import { baseTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity } from '../lib/normalize.mjs';
 
 const LB_TITLE_MATCH = 0.85;
@@ -115,17 +115,27 @@ export function readExclusions(file) {
   return exclusions;
 }
 
-async function fetchArtistAlbums(store, artists) {
+/** Reads each artist's Deezer albums. An artist is marked done only when
+ * Deezer answered; a refused or failed request leaves it for the next run. */
+export async function fetchArtistAlbums(store, artists, { fetchList = deezerList, streak = new FailureStreak() } = {}) {
   const pending = artists.filter((artist) => !artist.albums_fetched);
   if (pending.length) log(`Reading albums for ${pending.length} artists…`);
   let done = 0;
+  let failed = 0;
   for (const artist of pending) {
-    let items = [];
+    let items;
     try {
-      items = await deezerList(`/artist/${artist.deezer_id}/albums`, 100);
+      items = await fetchList(`/artist/${artist.deezer_id}/albums`, 100);
     } catch (error) {
-      console.warn(`[popularity] albums of ${artist.deezer_id}: ${error.message}`);
+      if (!isPermanentMiss(error)) {
+        console.warn(`[popularity] albums of ${artist.deezer_id}: ${error.message}`);
+        failed += 1;
+        streak.failure(error);
+        continue;
+      }
+      items = [];
     }
+    streak.success();
     const albums = items
       .filter((item) => item.record_type === 'album'
         && !isJunkRelease(item.title, artist.name)
@@ -156,15 +166,19 @@ async function fetchArtistAlbums(store, artists) {
     done += 1;
     if (done % 100 === 0) log(`albums read for ${done}/${pending.length} artists`);
   }
+  if (failed) log(`Warning: albums of ${failed} artists could not be read; rerun to retry them.`);
 }
 
-async function fetchDetails(store) {
+/** Album details for the selected albums. As with artists, an album is
+ * marked done only when Deezer answered. */
+export async function fetchDetails(store, { fetchOne = deezer, streak = new FailureStreak() } = {}) {
   const pending = store.all('SELECT deezer_id FROM albums WHERE selected = 1 AND detail_fetched = 0');
   if (pending.length) log(`Fetching details for ${pending.length} selected albums…`);
   let done = 0;
+  let failed = 0;
   for (const { deezer_id: id } of pending) {
     try {
-      const detail = await deezer(`/album/${id}`);
+      const detail = await fetchOne(`/album/${id}`);
       store.run(
         `UPDATE albums SET detail_fetched = 1, upc = ?, label = ?, genre_name = ?, nb_tracks = ?,
            release_date = COALESCE(?, release_date), cover_xl = COALESCE(?, cover_xl)
@@ -172,13 +186,21 @@ async function fetchDetails(store) {
         detail?.upc || null, detail?.label || null, detail?.genres?.data?.[0]?.name || null,
         detail?.nb_tracks ?? null, detail?.release_date || null, detail?.cover_xl || null, id,
       );
+      streak.success();
     } catch (error) {
-      console.warn(`[popularity] album ${id}: ${error.message}`);
+      if (!isPermanentMiss(error)) {
+        console.warn(`[popularity] album ${id}: ${error.message}`);
+        failed += 1;
+        streak.failure(error);
+        continue;
+      }
       store.run('UPDATE albums SET detail_fetched = 1 WHERE deezer_id = ?', id);
+      streak.success();
     }
     done += 1;
     if (done % 250 === 0) log(`details ${done}/${pending.length}`);
   }
+  if (failed) log(`Warning: details of ${failed} albums could not be read; rerun to retry them.`);
 }
 
 /** Attaches ListenBrainz listens, original release date and release group

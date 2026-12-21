@@ -43,6 +43,37 @@ export async function deezerList(pathname, max = 100, pageSize = 100) {
   return items.slice(0, max);
 }
 
+// After this many Deezer failures in a row a stage stops: a streak like
+// that means Deezer is refusing this network (as with the HTTP 403 block of
+// Dec 18), and carrying on only piles up thousands of refused requests.
+export const MAX_CONSECUTIVE_FAILURES = 20;
+
+/** Counts Deezer failures in a row and throws once `limit` is reached. */
+export class FailureStreak {
+  constructor(limit = MAX_CONSECUTIVE_FAILURES) {
+    this.limit = limit;
+    this.count = 0;
+  }
+
+  success() {
+    this.count = 0;
+  }
+
+  failure(error) {
+    this.count += 1;
+    if (this.count >= this.limit) {
+      throw new Error(`${this.count} Deezer requests failed in a row (last: ${error?.message}). `
+        + 'Deezer may be refusing this network; rerun the same command to resume once it answers again.');
+    }
+  }
+}
+
+/** True when Deezer answered that the item does not exist, so a retry
+ * would get the same answer and the item can be marked done. */
+export function isPermanentMiss(error) {
+  return error?.status === 404 || /Deezer error 800/.test(String(error?.message));
+}
+
 // ── iTunes ──────────────────────────────────────────────────────────
 
 /** Batch UPC lookup. iTunes accepts comma-separated UPCs but omits the UPC

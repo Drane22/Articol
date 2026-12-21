@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { baseTitle, displayTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity, upcVariants, albumMatchScore, MATCH_THRESHOLD } from '../pipeline/lib/normalize.mjs';
-import { collapseEditions, selectWithCap, popularityScore, matchReleaseGroup, isExcludedReleaseGroup, adjustedDeezerFans, DEEZER_HOME_MARKET_FACTOR } from '../pipeline/stages/popularity.mjs';
+import { collapseEditions, selectWithCap, popularityScore, matchReleaseGroup, isExcludedReleaseGroup, adjustedDeezerFans, DEEZER_HOME_MARKET_FACTOR, fetchArtistAlbums, fetchDetails } from '../pipeline/stages/popularity.mjs';
+import { FailureStreak } from '../pipeline/lib/sources.mjs';
+import { openStore } from '../pipeline/lib/store.mjs';
+import { HttpError, RateLimiter } from '../pipeline/lib/http.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chooseSearchedArtist } from '../pipeline/stages/enrich.mjs';
 import { assignResults, itunesArtwork } from '../pipeline/stages/resolve.mjs';
 import { imageExtension } from '../pipeline/stages/artwork.mjs';
@@ -9,7 +15,6 @@ import { EXPLORE_COLORS } from '../src/lib/exploreColors';
 import { nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
 import { lensScore, passesConditions, selectMembers } from '../pipeline/stages/lenses.mjs';
 import { matchesColorFilter } from '../src/lib/colorUtils';
-import { RateLimiter } from '../pipeline/lib/http.mjs';
 
 describe('catalog pipeline normalisation', () => {
   it('strips edition qualifiers from album titles', () => {
@@ -255,4 +260,67 @@ describe('catalog lenses and ranking helpers', () => {
     expect(scores.get('1:3')).toBeLessThan(0.95);
     expect(scores.has('2:3')).toBe(false);
   });
+});
+
+describe('catalog popularity stage with a failing Deezer', () => {
+  function withStore(run: (store: ReturnType<typeof openStore>) => Promise<void>) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'articol-popularity-'));
+    const store = openStore(dir);
+    return run(store).finally(() => {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+  }
+
+  function addArtists(store: ReturnType<typeof openStore>, ids: number[]) {
+    for (const id of ids) {
+      store.run('INSERT INTO artists(deezer_id, name, norm_name, nb_fan, enriched) VALUES (?, ?, ?, 1000, 1)', id, `Artist ${id}`, `artist ${id}`);
+    }
+    return store.all('SELECT * FROM artists ORDER BY deezer_id');
+  }
+
+  const refused = () => Promise.reject(new HttpError('HTTP 403 https://api.deezer.com', 403, false));
+  const flags = (store: ReturnType<typeof openStore>) =>
+    store.all('SELECT deezer_id, albums_fetched FROM artists ORDER BY deezer_id').map((row: { albums_fetched: number }) => row.albums_fetched);
+
+  it('marks an artist done only when Deezer answered', () => withStore(async (store) => {
+    const artists = addArtists(store, [1, 2, 3]);
+    const fetchList = (pathname: string) => {
+      if (pathname.startsWith('/artist/2/')) return refused();
+      if (pathname.startsWith('/artist/3/')) return Promise.reject(new HttpError('Deezer error 800: no data', 200, false));
+      return Promise.resolve([{ id: 10, title: 'Debut', record_type: 'album', fans: 5 }]);
+    };
+    await fetchArtistAlbums(store, artists, { fetchList });
+    expect(flags(store)).toEqual([1, 0, 1]);
+    expect(store.all('SELECT deezer_id FROM albums')).toEqual([{ deezer_id: 10 }]);
+  }));
+
+  it('stops after a streak of refusals instead of working through every artist', () => withStore(async (store) => {
+    const artists = addArtists(store, [1, 2, 3, 4, 5]);
+    let calls = 0;
+    const fetchList = () => { calls += 1; return refused(); };
+    await expect(fetchArtistAlbums(store, artists, { fetchList, streak: new FailureStreak(3) })).rejects.toThrow(/3 Deezer requests failed in a row/);
+    expect(calls).toBe(3);
+    expect(flags(store)).toEqual([0, 0, 0, 0, 0]);
+  }));
+
+  it('resets the streak on every answer', () => withStore(async (store) => {
+    const artists = addArtists(store, [1, 2, 3, 4, 5]);
+    const fetchList = (pathname: string) => (/\/artist\/[24]\//.test(pathname) ? Promise.resolve([]) : refused());
+    await fetchArtistAlbums(store, artists, { fetchList, streak: new FailureStreak(2) });
+    expect(flags(store)).toEqual([0, 1, 0, 1, 0]);
+  }));
+
+  it('leaves refused album details for the next run', () => withStore(async (store) => {
+    addArtists(store, [1]);
+    for (const id of [10, 11]) {
+      store.run("INSERT INTO albums(deezer_id, artist_deezer_id, artist_name, title, base_title, selected) VALUES (?, 1, 'Artist 1', 'T', 't', 1)", id);
+    }
+    const fetchOne = (pathname: string) => (pathname === '/album/10' ? Promise.resolve({ upc: '123' }) : refused());
+    await fetchDetails(store, { fetchOne });
+    expect(store.all('SELECT deezer_id, detail_fetched, upc FROM albums ORDER BY deezer_id')).toEqual([
+      { deezer_id: 10, detail_fetched: 1, upc: '123' },
+      { deezer_id: 11, detail_fetched: 0, upc: null },
+    ]);
+  }));
 });
