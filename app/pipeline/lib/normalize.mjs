@@ -1,10 +1,10 @@
 // Text normalisation and fuzzy matching shared by every pipeline stage.
 
 const EDITION_PATTERN = new RegExp(
-  String.raw`\s*[\(\[]\s*(?![^\)\]]*\btaylor'?s\s+version)(?:[^\)\]]*\b(?:deluxe|remaster(?:ed)?|expanded|anniversary|edition|version|bonus|special|collector'?s?|super|reissue|mono|stereo|explicit|clean|edited|remix(?:es)?|tour|platinum|complete|legacy|\d{4}\s*mix)\b[^\)\]]*)[\)\]]`,
+  String.raw`\s*[\(\[]\s*(?![^\)\]]*\btaylor['’]?s\s+version)(?:[^\)\]]*\b(?:deluxe|remaster(?:ed)?|expanded|extended|reloaded|anniversary|edition|version|bonus|special|collector'?s?|super|re-?issue|mono|stereo|explicit|clean|edited|remix(?:es)?|tour|platinum|complete|legacy|\d{4}\s*mix)\b[^\)\]]*)[\)\]]`,
   'gi',
 );
-const DASH_EDITION_PATTERN = /\s+[-–—:]\s+(?:the\s+)?(?:\d+(?:th|st|nd|rd)\s+anniversary|deluxe|remaster(?:ed)?|expanded|special|super deluxe|bonus track)[^]*$/i;
+const DASH_EDITION_PATTERN = /\s+[-–—:]\s+(?:the\s+)?(?:\d+(?:th|st|nd|rd)\s+anniversary|deluxe|remaster(?:ed)?|expanded|special|super deluxe|bonus track|re-?issue)[^]*$/i;
 
 /** Lower-case, accent-free, punctuation-free text for comparisons. */
 export function normalizeText(value) {
@@ -18,7 +18,9 @@ export function normalizeText(value) {
     .replace(/\s+/g, ' ');
 }
 
-/** Album title without edition / remaster qualifiers. */
+/** Album title without edition / remaster qualifiers. Titles with no Latin
+ * letters or digits ("÷", "+", "소녀시대") keep their own characters, so they
+ * stay distinct instead of all becoming an empty string. */
 export function baseTitle(title) {
   let result = String(title || '');
   for (let pass = 0; pass < 3; pass += 1) {
@@ -26,7 +28,7 @@ export function baseTitle(title) {
     if (next === result) break;
     result = next;
   }
-  return normalizeText(result) || normalizeText(title);
+  return normalizeText(result) || result.normalize('NFKC').trim().toLowerCase() || normalizeText(title);
 }
 
 /** Title for display: edition qualifiers removed, original casing kept.

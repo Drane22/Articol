@@ -137,7 +137,7 @@ function fillOriginalDates(store) {
        SELECT MIN(date) FROM (
          SELECT NULLIF(release_date, '') AS date
          UNION ALL SELECT NULLIF(substr(json_extract(itunes_json, '$.releaseDate'), 1, 10), '')
-       ) WHERE date IS NOT NULL
+       ) WHERE date > '1920' -- Deezer uses years such as 1899 for "unknown"
      )
      WHERE selected = 1 AND original_date IS NULL`,
   );
