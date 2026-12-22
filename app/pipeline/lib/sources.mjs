@@ -110,6 +110,23 @@ export async function musicbrainzArtists(query, max = 100) {
   return artists;
 }
 
+/** Deezer artist ids MusicBrainz links an artist to. */
+export function deezerArtistIds(artist) {
+  const ids = (artist?.relations || [])
+    .map((relation) => /deezer\.com\/(?:[a-z-]+\/)?artist\/(\d+)/.exec(relation?.url?.resource || '')?.[1])
+    .filter(Boolean)
+    .map(Number);
+  return [...new Set(ids)];
+}
+
+/** One page (100) of the artists of a MusicBrainz area, with their links.
+ * Browsing, unlike searching, is not cut off after 500 results. */
+export async function musicbrainzAreaArtists(areaMbid, offset = 0) {
+  const params = new URLSearchParams({ area: areaMbid, inc: 'url-rels', fmt: 'json', limit: '100', offset: String(offset) });
+  const body = await fetchJson(`${MUSICBRAINZ}/artist?${params}`, { limiter: limiters.musicbrainz });
+  return { artists: body?.artists || [], total: Number(body?.['artist-count'] || 0) };
+}
+
 /** Exact MusicBrainz artist for a Deezer artist, via MusicBrainz's URL
  * relationships. Returns null when MusicBrainz has no link to that page. */
 export async function musicbrainzArtistForDeezer(deezerArtistId) {

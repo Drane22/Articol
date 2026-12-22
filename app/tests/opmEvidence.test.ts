@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { hasTagalogTitle, isInDiscography, opmEvidence } from '../pipeline/lib/opmEvidence.mjs';
 import { confirmOpmAlbums } from '../pipeline/stages/popularity.mjs';
 import { finalCatalog } from '../pipeline/stages/report.mjs';
+import { seedOpmFromMusicBrainz } from '../pipeline/stages/discover.mjs';
 import { openStore } from '../pipeline/lib/store.mjs';
 
 type Album = Record<string, unknown>;
@@ -72,6 +73,36 @@ describe('OPM album evidence', () => {
     const selfTitled = { release_group_mbid: 'x', original_date: '1996-01-01' };
     expect(isInDiscography(album(1, 'Jaya', 'Jaya', { ...selfTitled, release_date: '1996-05-01' }))).toBe(true);
     expect(isInDiscography(album(2, 'Jaya', 'Jaya', { ...selfTitled, release_date: '2016-05-01' }))).toBe(false);
+  });
+
+  it('adds Philippine artists by their Deezer link and resumes where it stopped', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'articol-seed-'));
+    const store = openStore(dir);
+    const link = (id: number) => ({ url: { resource: `https://www.deezer.com/en/artist/${id}` } });
+    const pages = [
+      [{ name: 'Linked', relations: [link(11), { url: { resource: 'https://open.spotify.com/artist/x' } }] }, { name: 'Unlinked', relations: [] }],
+      [{ name: 'Later', relations: [link(12)] }],
+    ];
+    const offsets: number[] = [];
+    let fail = true;
+    const fetchPage = async (_area: string, offset: number) => {
+      offsets.push(offset);
+      if (offset === 2 && fail) throw new Error('busy');
+      return { artists: pages[offset / 2], total: 3 };
+    };
+    try {
+      await expect(seedOpmFromMusicBrainz(store, { fetchPage })).rejects.toThrow('busy');
+      fail = false;
+      await seedOpmFromMusicBrainz(store, { fetchPage });
+      await seedOpmFromMusicBrainz(store, { fetchPage });
+      expect(offsets).toEqual([0, 2, 2]);
+      expect(store.all('SELECT deezer_id, name, is_opm FROM artists ORDER BY deezer_id')).toEqual([
+        { deezer_id: 11, name: 'Linked', is_opm: 1 }, { deezer_id: 12, name: 'Later', is_opm: 1 },
+      ]);
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('reads the details of unselected candidates before deciding', async () => {

@@ -4,9 +4,12 @@
 // ListenBrainz sitewide top artists, then a best-first walk over Deezer's
 // related-artist graph ordered by fan count.
 // OPM: artists whose MusicBrainz country is PH, plus artists that recur in
-// Deezer OPM playlists, then a related-artist walk restricted to OPM artists.
+// Deezer OPM playlists, then a related-artist walk restricted to OPM artists,
+// then every MusicBrainz artist of the Philippines with a Deezer link.
 
-import { deezer, deezerList, listenbrainzTopArtists, musicbrainzArtists } from '../lib/sources.mjs';
+import {
+  deezer, deezerArtistIds, deezerList, listenbrainzTopArtists, musicbrainzAreaArtists, musicbrainzArtists,
+} from '../lib/sources.mjs';
 import { normalizeText } from '../lib/normalize.mjs';
 
 const OPM_PLAYLIST_TERMS = [
@@ -15,6 +18,7 @@ const OPM_PLAYLIST_TERMS = [
 ];
 const MIN_OPM_PLAYLIST_HITS = 3;
 const VARIOUS_ARTISTS_ID = 5080;
+const PHILIPPINES_AREA = '786532a5-2e36-315a-bdf2-221dc1b64b72';
 
 function log(message) {
   console.log(`[discover] ${message}`);
@@ -118,6 +122,32 @@ async function seedOpm(store, plan, opmNames) {
   store.setMeta('opm_seeded', true);
 }
 
+/** Adds every MusicBrainz artist of the Philippines that links to a Deezer
+ * page. The link names the page, so namesakes cannot slip in. Resumes from
+ * the last page read. */
+export async function seedOpmFromMusicBrainz(store, { fetchPage = musicbrainzAreaArtists } = {}) {
+  let offset = store.getMeta('opm_area_offset', 0);
+  if (offset === 'done') return;
+  log('MusicBrainz: reading all artists of the Philippines…');
+  for (;;) {
+    const { artists, total } = await fetchPage(PHILIPPINES_AREA, offset);
+    offset += artists.length;
+    const finished = !artists.length || offset >= total;
+    store.transaction(() => {
+      for (const artist of artists) {
+        for (const id of deezerArtistIds(artist)) {
+          store.upsertArtist({ id, name: artist.name, isOpm: true, seedSource: 'opm-musicbrainz' });
+        }
+      }
+      store.setMeta('opm_area_offset', finished ? 'done' : offset);
+    });
+    if (finished) break;
+    if (offset % 1000 === 0) log(`MusicBrainz: ${offset}/${total} artists read`);
+  }
+  const { n } = store.get("SELECT COUNT(*) AS n FROM artists WHERE seed_source = 'opm-musicbrainz'");
+  log(`OPM: ${n} more artists from their MusicBrainz links.`);
+}
+
 /** Fetches nb_fan for artists that were seeded without it. */
 async function fillFanCounts(store, whereSql) {
   const missing = store.all(`SELECT deezer_id FROM artists WHERE nb_fan IS NULL AND ${whereSql}`);
@@ -182,6 +212,9 @@ export async function discover(store, plan) {
   await fillFanCounts(store, '1 = 1');
   await expand(store, { opm: false, needed: plan.globalArtistsNeeded, opmNames });
   await expand(store, { opm: true, needed: plan.opmArtistsNeeded, opmNames });
+
+  await seedOpmFromMusicBrainz(store);
+  await fillFanCounts(store, 'is_opm = 1');
 
   const summary = store.get(`SELECT
       SUM(is_opm = 0) AS global, SUM(is_opm = 1) AS opm, COUNT(*) AS total
