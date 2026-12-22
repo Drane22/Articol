@@ -144,7 +144,7 @@ The catalog is built offline by `app/pipeline/run.mjs`. Every stage checkpoints 
 |---|---|
 | `discover` | Finds well-known artists: seeds from Deezer charts and genres and ListenBrainz top artists, then Deezer's related-artist graph; OPM artists from MusicBrainz (country `PH`) |
 | `enrich` | Confirms artist identity and nationality on MusicBrainz, and collects ListenBrainz album popularity with original release dates |
-| `popularity` | Keeps studio albums, collapses deluxe and remaster editions, scores them (French and Belgian Deezer fans are divided by 6), and selects the catalog with a per-artist cap. Each OPM album needs its own evidence (MusicBrainz discography, Philippine barcode, Tagalog title, or a label shared by confirmed OPM artists), because Deezer merges same-named artists; global albums fill any OPM places left empty |
+| `popularity` | Keeps studio albums, collapses deluxe and remaster editions, scores them (French and Belgian Deezer fans are divided by 6), keeps one album per MusicBrainz release, and selects the catalog with a per-artist cap. Each OPM album needs its own evidence (MusicBrainz discography, Philippine barcode, Tagalog title, or a label shared by confirmed OPM artists), because Deezer merges same-named artists; global albums fill any OPM places left empty |
 | `resolve` | Matches each album to iTunes by UPC, then by search; the rest stay Deezer-only |
 | `artwork` | Downloads 600×600 covers (iTunes first, Deezer as fallback) |
 | `features` | Extracts palettes, visual features, and color families |

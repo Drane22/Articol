@@ -8,9 +8,8 @@
 import fs from 'node:fs';
 import { deezer, deezerList, FailureStreak, isPermanentMiss } from '../lib/sources.mjs';
 import { opmEvidence } from '../lib/opmEvidence.mjs';
-import { baseTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity } from '../lib/normalize.mjs';
-
-const LB_TITLE_MATCH = 0.85;
+import { sameReleaseGroups, yearGap } from '../lib/releaseMatch.mjs';
+import { baseTitle, isCompilationTitle, isEditionTitle, isJunkRelease } from '../lib/normalize.mjs';
 
 function log(message) {
   console.log(`[popularity] ${message}`);
@@ -51,23 +50,16 @@ export function isExcludedReleaseGroup(group) {
   return String(group.secondary_types || '').split(',').some((type) => EXCLUDED_SECONDARY_TYPES.has(type.trim()));
 }
 
-/** Best release group for a Deezer album title, or null. On equal title
- * scores a studio album beats a live/compilation group, then listens decide. */
-export function matchReleaseGroup(title, releaseGroups) {
-  const target = baseTitle(title);
-  let best = null;
-  let bestScore = 0;
-  const rank = (group) => (isExcludedReleaseGroup(group) ? 0 : 1);
-  for (const group of releaseGroups) {
-    const score = group.base_name === target ? 1 : similarity(group.base_name, target);
-    const tieWins = score === bestScore && best
-      && (rank(group) > rank(best) || (rank(group) === rank(best) && group.listens > best.listens));
-    if (score > bestScore || tieWins) {
-      best = group;
-      bestScore = score;
-    }
-  }
-  return bestScore >= LB_TITLE_MATCH ? best : null;
+/** Release group a Deezer album belongs to, or null. Among several with the
+ * same title, a studio album beats a live/compilation group, then the group
+ * from the album's own year wins (Rancid 1993 and 2000) unless hardly anyone
+ * plays it (a reissue listed on its own), then listens decide. */
+export function matchReleaseGroup(title, releaseGroups, { releaseDate = null, artistName = '' } = {}) {
+  const studio = (group) => (isExcludedReleaseGroup(group) ? 1 : 0);
+  const same = sameReleaseGroups(title, releaseGroups, { releaseDate, artistName });
+  const mostListens = Math.max(0, ...same.map((group) => group.listens));
+  const year = (group) => (group.listens < mostListens * 0.05 ? 1 : yearGap(group, releaseDate));
+  return same.sort((a, b) => studio(a) - studio(b) || year(a) - year(b) || b.listens - a.listens)[0] ?? null;
 }
 
 /** True when `candidate` should replace `current` for the same base title.
@@ -89,6 +81,18 @@ export function collapseEditions(albums) {
     if (!current || isPreferredEdition(album, current)) byTitle.set(album.baseTitle, album);
   }
   return [...byTitle.values()];
+}
+
+/** Keeps one album per MusicBrainz release: reissues under another title
+ * ("Thriller 40") and one release listed on two artist pages collapse. */
+export function collapseReleases(albums) {
+  const byRelease = new Map();
+  for (const album of albums) {
+    const key = album.releaseGroup || `deezer:${album.id}`;
+    const current = byRelease.get(key);
+    if (!current || isPreferredEdition(album, current)) byRelease.set(key, album);
+  }
+  return [...byRelease.values()];
 }
 
 /** Greedy selection by score with at most `cap` albums per artist. */
@@ -216,9 +220,9 @@ function matchListenBrainz(store, artists) {
       const groups = artist.mbid
         ? store.all('SELECT * FROM lb_release_groups WHERE artist_mbid = ?', artist.mbid)
         : [];
-      for (const album of store.all('SELECT deezer_id, title FROM albums WHERE artist_deezer_id = ?', artist.deezer_id)) {
+      for (const album of store.all('SELECT deezer_id, title, release_date FROM albums WHERE artist_deezer_id = ?', artist.deezer_id)) {
         total += 1;
-        const group = groups.length ? matchReleaseGroup(album.title, groups) : null;
+        const group = groups.length ? matchReleaseGroup(album.title, groups, { releaseDate: album.release_date, artistName: artist.name }) : null;
         if (group) matched += 1;
         store.run(
           'UPDATE albums SET lb_listens = ?, original_date = ?, release_group_mbid = ?, is_opm = ? WHERE deezer_id = ?',
@@ -257,8 +261,8 @@ export async function popularity(store, plan) {
 
   const exclusions = readExclusions(plan.exclusionsFile);
   const artistFacts = new Map(candidates.map((row) => [row.deezer_id, row]));
-  const rows = store.all(
-    `SELECT a.deezer_id, a.artist_deezer_id, a.title, a.fans, a.lb_listens,
+  const candidateRows = store.all(
+    `SELECT a.deezer_id, a.artist_deezer_id, a.title, a.fans, a.lb_listens, a.release_group_mbid,
        g.type AS type, g.secondary_types AS secondary_types
      FROM albums a
      LEFT JOIN (SELECT release_group_mbid, MAX(type) AS type, MAX(secondary_types) AS secondary_types
@@ -273,6 +277,9 @@ export async function popularity(store, plan) {
       return {
         id: row.deezer_id,
         artistId: row.artist_deezer_id,
+        title: row.title,
+        fans: row.fans,
+        releaseGroup: row.release_group_mbid,
         isOpm: artist.is_opm === 1,
         score: popularityScore({
           albumFans: adjustedDeezerFans(row.fans, artist.mb_country),
@@ -282,6 +289,9 @@ export async function popularity(store, plan) {
         }),
       };
     });
+
+  const rows = collapseReleases(candidateRows);
+  if (rows.length < candidateRows.length) log(`${candidateRows.length - rows.length} reissues of another candidate album dropped.`);
 
   const buffer = 1 + plan.selectionBuffer;
   const chosenGlobal = selectWithCap(rows.filter((row) => !row.isOpm), Math.ceil(plan.targetGlobal * buffer), plan.perArtistCap);

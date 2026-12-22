@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseTitle, displayTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity, upcVariants, albumMatchScore, MATCH_THRESHOLD } from '../pipeline/lib/normalize.mjs';
-import { collapseEditions, selectWithCap, popularityScore, matchReleaseGroup, isExcludedReleaseGroup, adjustedDeezerFans, DEEZER_HOME_MARKET_FACTOR, fetchArtistAlbums, fetchDetails } from '../pipeline/stages/popularity.mjs';
+import { collapseEditions, collapseReleases, selectWithCap, popularityScore, matchReleaseGroup, isExcludedReleaseGroup, adjustedDeezerFans, DEEZER_HOME_MARKET_FACTOR, fetchArtistAlbums, fetchDetails } from '../pipeline/stages/popularity.mjs';
 import { FailureStreak } from '../pipeline/lib/sources.mjs';
 import { openStore } from '../pipeline/lib/store.mjs';
 import { HttpError, RateLimiter } from '../pipeline/lib/http.mjs';
@@ -108,6 +108,54 @@ describe('catalog pipeline selection', () => {
     ];
     expect(matchReleaseGroup('Back In Black (Remastered)', groups)?.first_release_date).toBe('1980-07-25');
     expect(matchReleaseGroup('Power Up', groups)).toBeNull();
+  });
+
+  const release = (name: string, date: string, listens = 1000) => ({ name, first_release_date: date, listens, type: 'Album', secondary_types: '' });
+  const yearFor = (title: string, releaseDate: string, groups: ReturnType<typeof release>[], artistName = '') =>
+    matchReleaseGroup(title, groups, { releaseDate, artistName })?.first_release_date.slice(0, 4) ?? null;
+
+  it('never takes the year of another volume or another film', () => {
+    expect(yearFor('Bat Out Of Hell 3', '2006', [release('Bat Out of Hell', '1977')])).toBeNull();
+    expect(yearFor('Floor Seats', '2019', [release('Floor Seats II', '2020')])).toBeNull();
+    expect(yearFor('Rolling Papers 2', '2018', [release('Rolling Papers', '2011'), release('Rolling Papers II', '2018')])).toBe('2018');
+    expect(yearFor('Isolation Boulevard', '2020', [release('Desolation Boulevard', '1974')])).toBeNull();
+    const films = [release('Dune: Original Motion Picture Soundtrack', '2021'), release('Chappie', '2015')];
+    expect(yearFor('Chappie (Original Motion Picture Soundtrack)', '2015', films)).toBe('2015');
+    expect(yearFor('Finding Nemo (Original Motion Picture Soundtrack)', '2003', films)).toBeNull();
+  });
+
+  it('keeps symbol and non-Latin titles apart', () => {
+    expect(yearFor('+', '2011', [release('÷', '2017', 9000), release('+', '2011')])).toBe('2011');
+    expect(baseTitle('÷ (Deluxe)')).toBe('÷');
+    const albums = ['+', '=', '소녀시대', 'Люди'].map((title, id) => ({ id, title, baseTitle: baseTitle(title), fans: 1 }));
+    expect(collapseEditions(albums)).toHaveLength(4);
+  });
+
+  it('accepts other spellings, anniversary titles and reissue prefixes', () => {
+    expect(yearFor('The Sound of Perserverence (Deluxe Version)', '2011', [release('The Sound of Perseverance', '1998')])).toBe('1998');
+    expect(yearFor('Catch Thirty Three', '2005', [release('Catch Thirtythree', '2005')])).toBe('2005');
+    expect(yearFor('Illmatic XX', '2014', [release('Illmatic', '1994')])).toBe('1994');
+    expect(yearFor('SCE: The Way We Were', '2019', [release('The Way We Were', '1973')])).toBe('1973');
+    expect(yearFor('Al Green Is Blues', '1999', [release('Green Is Blues', '1969')], 'Al Green')).toBe('1969');
+    expect(yearFor('Beautiful Garbage', '2015', [release('beautifulgarbage', '2001')], 'Garbage')).toBe('2001');
+    expect(yearFor("Recorded Fall '61", '1899', [release('Recorded Fall 1961', '1961')])).toBe('1961');
+    expect(yearFor('Keeper of the Seven Keys (Pt. 2 / Expanded Edition)', '2008', [release('Keeper of the Seven Keys, Part I', '1987')])).toBeNull();
+  });
+
+  it('separates an artist\'s same-titled albums by year, ignoring unplayed reissues', () => {
+    expect(yearFor('Rancid', '1993', [release('Rancid', '2000', 9000), release('Rancid', '1993', 5000)])).toBe('1993');
+    expect(yearFor('Rosenrot', '2010', [release('Rosenrot', '2005', 9000), release('Rosenrot', '2011', 3)])).toBe('2005');
+    expect(yearFor('Fearless (Platinum Edition)', '2009', [release('Fearless (Taylor’s version)', '2021', 9000), release('Fearless', '2008')])).toBe('2008');
+  });
+
+  it('keeps one album per release', () => {
+    const kept = collapseReleases([
+      { id: 1, title: 'Thriller 40', fans: 10, releaseGroup: 'thriller' },
+      { id: 2, title: 'Thriller', fans: 900, releaseGroup: 'thriller' },
+      { id: 3, title: 'Unknown', fans: 1, releaseGroup: null },
+      { id: 4, title: 'Unknown', fans: 1, releaseGroup: null },
+    ]);
+    expect(kept.map((album: { id: number }) => album.id)).toEqual([2, 3, 4]);
   });
 
   it('drops live and compilation release groups but keeps soundtracks and mixtapes', () => {
