@@ -18,6 +18,8 @@ function countBy(rows, keyFn) {
   return Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]));
 }
 
+/** The catalog cut to target. Global albums fill any places OPM leaves
+ * empty, so the total stays at the target. */
 export function finalCatalog(store, plan) {
   const usable = store.all(
     `SELECT albums.*, artists.mb_country FROM albums JOIN artists ON artists.deezer_id = albums.artist_deezer_id
@@ -25,8 +27,8 @@ export function finalCatalog(store, plan) {
        AND albums.resolve_status IN ('itunes_upc', 'itunes_search', 'deezer_only')
      ORDER BY albums.score DESC`,
   );
-  const global = usable.filter((album) => !album.is_opm).slice(0, plan.targetGlobal);
   const opm = usable.filter((album) => album.is_opm).slice(0, plan.targetOpm);
+  const global = usable.filter((album) => !album.is_opm).slice(0, plan.targetGlobal + plan.targetOpm - opm.length);
   return { global, opm, all: [...global, ...opm] };
 }
 

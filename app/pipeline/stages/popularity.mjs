@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import { deezer, deezerList, FailureStreak, isPermanentMiss } from '../lib/sources.mjs';
+import { opmEvidence } from '../lib/opmEvidence.mjs';
 import { baseTitle, isCompilationTitle, isEditionTitle, isJunkRelease, similarity } from '../lib/normalize.mjs';
 
 const LB_TITLE_MATCH = 0.85;
@@ -169,11 +170,13 @@ export async function fetchArtistAlbums(store, artists, { fetchList = deezerList
   if (failed) log(`Warning: albums of ${failed} artists could not be read; rerun to retry them.`);
 }
 
-/** Album details for the selected albums. As with artists, an album is
- * marked done only when Deezer answered. */
-export async function fetchDetails(store, { fetchOne = deezer, streak = new FailureStreak() } = {}) {
-  const pending = store.all('SELECT deezer_id FROM albums WHERE selected = 1 AND detail_fetched = 0');
-  if (pending.length) log(`Fetching details for ${pending.length} selected albums…`);
+/** Album details for the selected albums, or for `ids` when given. As with
+ * artists, an album is marked done only when Deezer answered. */
+export async function fetchDetails(store, { ids = null, fetchOne = deezer, streak = new FailureStreak() } = {}) {
+  const wanted = ids && new Set(ids);
+  const pending = store.all(`SELECT deezer_id FROM albums WHERE detail_fetched = 0${wanted ? '' : ' AND selected = 1'}`)
+    .filter((album) => !wanted || wanted.has(album.deezer_id));
+  if (pending.length) log(`Fetching details for ${pending.length} ${wanted ? 'OPM candidate' : 'selected'} albums…`);
   let done = 0;
   let failed = 0;
   for (const { deezer_id: id } of pending) {
@@ -228,6 +231,23 @@ function matchListenBrainz(store, artists) {
   log(`ListenBrainz: matched ${matched}/${total} albums to release groups.`);
 }
 
+/** Keeps the OPM candidates whose own details tie them to the Filipino act.
+ * Needs labels and barcodes, so it reads the details of every candidate. */
+export async function confirmOpmAlbums(store, rows, options = {}) {
+  await fetchDetails(store, { ...options, ids: rows.map((row) => row.id) });
+  const candidates = new Set(rows.map((row) => row.id));
+  const albums = store.all(
+    `SELECT deezer_id, artist_deezer_id, artist_name, title, label, upc, release_date, original_date, release_group_mbid
+     FROM albums WHERE is_opm = 1`,
+  ).filter((album) => candidates.has(album.deezer_id));
+  const evidence = opmEvidence(albums);
+  const confirmed = rows.filter((row) => evidence.get(row.id));
+  const counts = {};
+  for (const row of confirmed) counts[evidence.get(row.id)] = (counts[evidence.get(row.id)] || 0) + 1;
+  log(`OPM check: ${confirmed.length}/${rows.length} albums confirmed (${Object.entries(counts).map(([key, count]) => `${key} ${count}`).join(', ')}).`);
+  return confirmed;
+}
+
 export async function popularity(store, plan) {
   // Only artists whose identity and nationality were checked by `enrich`.
   const candidates = store.all('SELECT * FROM artists WHERE enriched = 1 AND nb_fan IS NOT NULL');
@@ -265,7 +285,8 @@ export async function popularity(store, plan) {
 
   const buffer = 1 + plan.selectionBuffer;
   const chosenGlobal = selectWithCap(rows.filter((row) => !row.isOpm), Math.ceil(plan.targetGlobal * buffer), plan.perArtistCap);
-  const chosenOpm = selectWithCap(rows.filter((row) => row.isOpm), Math.ceil(plan.targetOpm * buffer), plan.perArtistCap);
+  const opmRows = await confirmOpmAlbums(store, rows.filter((row) => row.isOpm));
+  const chosenOpm = selectWithCap(opmRows, Math.ceil(plan.targetOpm * buffer), plan.perArtistCap);
 
   store.transaction(() => {
     store.run('UPDATE albums SET selected = 0');
@@ -274,7 +295,7 @@ export async function popularity(store, plan) {
   });
   log(`Selected ${chosenGlobal.length} global + ${chosenOpm.length} OPM albums (targets ${plan.targetGlobal} + ${plan.targetOpm}, ${Math.round(plan.selectionBuffer * 100)}% spare).`);
   if (chosenOpm.length < plan.targetOpm) {
-    log(`Warning: only ${chosenOpm.length} OPM albums available; raise mbArtistPages or OPM playlist depth.`);
+    log(`Warning: only ${chosenOpm.length} OPM albums available; global albums fill the rest. For more OPM, raise mbArtistPages or OPM playlist depth.`);
   }
 
   await fetchDetails(store);
