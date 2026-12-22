@@ -97,7 +97,7 @@ describe('OPM album evidence', () => {
         artist('Emigrated', 3, 'US', 'Filipino band'), artist('New', 4, null),
       ];
       await seedOpmFromMusicBrainz(store, { fetchPage: async () => ({ artists, total: 4 }) });
-      expect(store.all('SELECT deezer_id FROM artists WHERE is_opm = 1 ORDER BY deezer_id').map((row) => row.deezer_id)).toEqual([3, 4]);
+      expect(store.all('SELECT deezer_id FROM artists WHERE is_opm = 1 ORDER BY deezer_id').map((row: { deezer_id: number }) => row.deezer_id)).toEqual([3, 4]);
     } finally {
       store.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -114,7 +114,7 @@ describe('OPM album evidence', () => {
     ];
     const offsets: number[] = [];
     let fail = true;
-    const fetchPage = async (_area: string, offset: number) => {
+    const fetchPage = async (_area: string, offset = 0) => {
       offsets.push(offset);
       if (offset === 2 && fail) throw new Error('busy');
       return { artists: pages[offset / 2], total: 3 };

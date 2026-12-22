@@ -53,7 +53,10 @@ export function isExcludedReleaseGroup(group) {
 /** Release group a Deezer album belongs to, or null. Among several with the
  * same title, a studio album beats a live/compilation group, then the group
  * from the album's own year wins (Rancid 1993 and 2000) unless hardly anyone
- * plays it (a reissue listed on its own), then listens decide. */
+ * plays it (a reissue listed on its own), then listens decide.
+ * @param {string} title
+ * @param {any[]} releaseGroups
+ * @param {{ releaseDate?: string | null, artistName?: string }} [options] */
 export function matchReleaseGroup(title, releaseGroups, { releaseDate = null, artistName = '' } = {}) {
   const studio = (group) => (isExcludedReleaseGroup(group) ? 1 : 0);
   const same = sameReleaseGroups(title, releaseGroups, { releaseDate, artistName });
