@@ -19,6 +19,7 @@
 
 import fs from 'node:fs';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
@@ -297,6 +298,19 @@ async function rankInWorkers(plan, inputs, todo, workers, save) {
   })));
 }
 
+/** Deletes saved rankings that cannot be resumed. Every album is ranked
+ * against the whole catalog, so one added, removed or re-covered album
+ * makes all of them stale, not only its own row. */
+export function clearStaleRankings(store, catalog, algorithmVersion) {
+  const entries = catalog.map((row) => `${row.deezer_id}:${row.artwork_sha256 || ''}`).sort();
+  const fingerprint = crypto.createHash('sha256').update([algorithmVersion, ...entries].join('\n')).digest('hex');
+  if (store.getMeta('rank_catalog') === fingerprint) return;
+  store.transaction(() => {
+    store.run('DELETE FROM recommendations');
+    store.setMeta('rank_catalog', fingerprint);
+  });
+}
+
 export async function rank(store, plan) {
   // Network first (Deezer related artists), so workers only read the store.
   const artistIds = [...new Set(finalCatalog(store, plan).all.map((row) => row.artist_deezer_id))];
@@ -307,13 +321,8 @@ export async function rank(store, plan) {
   if (!catalog.length) throw new Error('No albums with features and CLIP vectors: run features and clip first.');
   log(`${catalog.length} albums with reliable features and CLIP vectors.`);
 
-  // Resumable: keep this version's rows for albums still in the catalog.
-  const inCatalog = new Set(catalog.map((row) => row.deezer_id));
-  const stale = store.all('SELECT deezer_id, version FROM recommendations')
-    .filter((row) => row.version !== algorithmVersion || !inCatalog.has(row.deezer_id));
-  if (stale.length) {
-    store.transaction(() => stale.forEach((row) => store.run('DELETE FROM recommendations WHERE deezer_id = ?', row.deezer_id)));
-  }
+  // Resumable while the catalog and the algorithm stay the same.
+  clearStaleRankings(store, catalog, algorithmVersion);
   const done = new Set(store.all('SELECT deezer_id FROM recommendations').map((row) => row.deezer_id));
   const todo = catalog.map((row, index) => (done.has(row.deezer_id) ? -1 : index)).filter((index) => index >= 0);
 

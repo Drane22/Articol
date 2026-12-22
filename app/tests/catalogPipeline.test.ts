@@ -12,7 +12,7 @@ import { assignResults, itunesArtwork } from '../pipeline/stages/resolve.mjs';
 import { imageExtension } from '../pipeline/stages/artwork.mjs';
 import { colorFamilies, decodeDescriptor, encodeDescriptor } from '../pipeline/stages/features.mjs';
 import { EXPLORE_COLORS } from '../src/lib/exploreColors';
-import { fetchRelated, nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
+import { clearStaleRankings, fetchRelated, nearestRows, packVectors, relatedArtistScores } from '../pipeline/stages/rank.mjs';
 import { lensScore, passesConditions, selectMembers } from '../pipeline/stages/lenses.mjs';
 import { matchesColorFilter } from '../src/lib/colorUtils';
 
@@ -322,6 +322,20 @@ describe('catalog popularity stage with a failing Deezer', () => {
       { deezer_id: 10, detail_fetched: 1, upc: '123' },
       { deezer_id: 11, detail_fetched: 0, upc: null },
     ]);
+  }));
+
+  it('resumes ranking only while the catalog is unchanged', () => withStore(async (store) => {
+    const count = () => store.get('SELECT COUNT(*) AS n FROM recommendations').n;
+    const save = () => store.run("INSERT OR REPLACE INTO recommendations(deezer_id, album_id, version, tiers) VALUES (1, 1, 'v1', '{}')");
+    const catalog = [{ deezer_id: 1, artwork_sha256: 'a' }, { deezer_id: 2, artwork_sha256: 'b' }];
+    save();
+    clearStaleRankings(store, catalog, 'v1');
+    expect(count()).toBe(0);
+    save();
+    clearStaleRankings(store, [...catalog].reverse(), 'v1');
+    expect(count()).toBe(1);
+    clearStaleRankings(store, [catalog[0], { deezer_id: 3, artwork_sha256: 'c' }], 'v1');
+    expect(count()).toBe(0);
   }));
 
   it('stops reading related artists after a streak of refusals', () => withStore(async (store) => {
