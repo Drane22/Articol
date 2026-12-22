@@ -64,6 +64,7 @@ function buildPlan(args) {
     // Extra artists checked by enrich, replacing those ListenBrainz demotes
     // or MusicBrainz moves to the other segment.
     enrichMargin: 0.35,
+    opmEnrichExtra: 1.5,
     globalArtistsNeeded: Math.ceil((targetGlobal * (1 + selectionBuffer)) / albumsPerArtist),
     opmArtistsNeeded: Math.ceil((targetOpm * (1 + selectionBuffer)) / albumsPerArtist),
     genreSeedsPerGenre: clamp(Math.ceil(target / 300), 5, 50),

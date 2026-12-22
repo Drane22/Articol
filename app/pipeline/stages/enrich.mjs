@@ -57,7 +57,9 @@ export function enrichCandidates(store, plan) {
     ),
     ...store.all(
       'SELECT * FROM artists WHERE is_opm = 1 AND nb_fan IS NOT NULL ORDER BY nb_fan DESC LIMIT ?',
-      Math.ceil(plan.opmArtistsNeeded * margin),
+      // OPM albums need evidence of their own, so far more artists are
+      // checked than for global; most of the extra ones are small acts.
+      Math.ceil(plan.opmArtistsNeeded * (margin + plan.opmEnrichExtra)),
     ),
   ];
 }
