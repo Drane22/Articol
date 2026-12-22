@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS albums (
   artwork_status TEXT              -- ok | failed
 );
 CREATE INDEX IF NOT EXISTS idx_albums_selected ON albums(selected, is_opm, score DESC);
+CREATE INDEX IF NOT EXISTS idx_albums_artist ON albums(artist_deezer_id);
 CREATE INDEX IF NOT EXISTS idx_albums_itunes ON albums(itunes_collection_id);
 
 -- ListenBrainz release groups per artist (popularity + original dates).
