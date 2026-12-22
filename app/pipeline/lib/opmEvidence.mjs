@@ -21,6 +21,12 @@ const TAGALOG_WORDS = new Set([
   'pasko', 'paskong', 'pinoy', 'pilipino', 'pilipinas', 'tayo', 'natin', 'kwento', 'awit', 'puso', 'mahal',
 ]);
 
+/** Whether a MusicBrainz artist is Filipino: by country, or described as such
+ * for acts now based abroad ("Filipino band"). Being born there is not enough. */
+export function isFilipinoArtist(artist) {
+  return artist?.country === 'PH' || /\bfilipin[oa]\b/i.test(artist?.disambiguation || '');
+}
+
 export function hasTagalogTitle(title) {
   return normalizeText(title).split(' ').some((word) => TAGALOG_WORDS.has(word));
 }

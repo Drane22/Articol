@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hasTagalogTitle, isInDiscography, opmEvidence } from '../pipeline/lib/opmEvidence.mjs';
+import { hasTagalogTitle, isFilipinoArtist, isInDiscography, opmEvidence } from '../pipeline/lib/opmEvidence.mjs';
 import { confirmOpmAlbums } from '../pipeline/stages/popularity.mjs';
 import { finalCatalog } from '../pipeline/stages/report.mjs';
 import { seedOpmFromMusicBrainz } from '../pipeline/stages/discover.mjs';
@@ -73,6 +73,35 @@ describe('OPM album evidence', () => {
     const selfTitled = { release_group_mbid: 'x', original_date: '1996-01-01' };
     expect(isInDiscography(album(1, 'Jaya', 'Jaya', { ...selfTitled, release_date: '1996-05-01' }))).toBe(true);
     expect(isInDiscography(album(2, 'Jaya', 'Jaya', { ...selfTitled, release_date: '2016-05-01' }))).toBe(false);
+  });
+
+  it('knows Filipino artists by country or description, not by birthplace', () => {
+    expect(isFilipinoArtist({ country: 'PH' })).toBe(true);
+    expect(isFilipinoArtist({ country: 'US', disambiguation: 'Filipino Band' })).toBe(true);
+    expect(isFilipinoArtist({ country: 'NL', disambiguation: '', 'begin-area': { name: 'Manila' } })).toBe(false);
+    expect(isFilipinoArtist(null)).toBe(false);
+  });
+
+  it('leaves foreign artists and shared pages global when seeding OPM', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'articol-seed-'));
+    const store = openStore(dir);
+    const artist = (name: string, id: number, country: string | null, disambiguation = '') => ({
+      name, country, disambiguation, relations: [{ url: { resource: `https://www.deezer.com/artist/${id}` } }],
+    });
+    try {
+      for (const id of [1, 2, 3]) store.upsertArtist({ id, name: `Known ${id}` });
+      store.run('UPDATE artists SET enriched = 1');
+      store.run("UPDATE artists SET mbid = 'x' WHERE deezer_id != 2");
+      const artists = [
+        artist('Born in Manila', 1, 'NL'), artist('Shared page', 2, 'PH'),
+        artist('Emigrated', 3, 'US', 'Filipino band'), artist('New', 4, null),
+      ];
+      await seedOpmFromMusicBrainz(store, { fetchPage: async () => ({ artists, total: 4 }) });
+      expect(store.all('SELECT deezer_id FROM artists WHERE is_opm = 1 ORDER BY deezer_id').map((row) => row.deezer_id)).toEqual([3, 4]);
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('adds Philippine artists by their Deezer link and resumes where it stopped', async () => {

@@ -3,8 +3,8 @@
 //
 // 1. MusicBrainz: exact artist through its link to the Deezer artist page;
 //    otherwise a name search that is only trusted when unambiguous.
-// 2. Nationality decides the segment: country PH → OPM, any other known
-//    country → global. This fixes same-name mix-ups from discovery.
+// 2. Nationality decides the segment: country PH, or described as Filipino
+//    → OPM, any other known country → global. This fixes same-name mix-ups from discovery.
 // 3. MusicBrainz release groups (albums only) give original release dates
 //    and Live/Compilation labels; ListenBrainz's bulk popularity endpoint
 //    adds all-time listens per group. Both need no token. Listens weight the
@@ -15,6 +15,7 @@ import {
 } from '../lib/sources.mjs';
 import { mapConcurrent } from '../lib/http.mjs';
 import { baseTitle, normalizeText } from '../lib/normalize.mjs';
+import { isFilipinoArtist } from '../lib/opmEvidence.mjs';
 
 function log(message) {
   console.log(`[enrich] ${message}`);
@@ -115,8 +116,9 @@ async function enrichArtists(store, pending) {
 
     const country = identity?.artist.country || null;
     let isOpm = artist.is_opm;
-    if (country === 'PH' && !isOpm) { isOpm = 1; movedToOpm += 1; }
-    if (country && country !== 'PH' && isOpm) { isOpm = 0; movedToGlobal += 1; }
+    const filipino = isFilipinoArtist(identity?.artist);
+    if (filipino && !isOpm) { isOpm = 1; movedToOpm += 1; }
+    if (country && !filipino && isOpm) { isOpm = 0; movedToGlobal += 1; }
     const lbArtistListens = releaseGroups.reduce((sum, group) => sum + (listens.get(group.id) || 0), 0);
     if (lbArtistListens > 0) withListens += 1;
 

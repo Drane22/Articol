@@ -11,6 +11,7 @@ import {
   deezer, deezerArtistIds, deezerList, listenbrainzTopArtists, musicbrainzAreaArtists, musicbrainzArtists,
 } from '../lib/sources.mjs';
 import { normalizeText } from '../lib/normalize.mjs';
+import { isFilipinoArtist } from '../lib/opmEvidence.mjs';
 
 const OPM_PLAYLIST_TERMS = [
   'opm', 'opm hits', 'opm classics', 'pinoy hits', 'tagalog love songs',
@@ -123,8 +124,9 @@ async function seedOpm(store, plan, opmNames) {
 }
 
 /** Adds every MusicBrainz artist of the Philippines that links to a Deezer
- * page. The link names the page, so namesakes cannot slip in. Resumes from
- * the last page read. */
+ * page. The area also lists people only born there, so artists of another
+ * country are skipped, as are pages enrich found shared with a namesake.
+ * Resumes from the last page read. */
 export async function seedOpmFromMusicBrainz(store, { fetchPage = musicbrainzAreaArtists } = {}) {
   let offset = store.getMeta('opm_area_offset', 0);
   if (offset === 'done') return;
@@ -135,7 +137,10 @@ export async function seedOpmFromMusicBrainz(store, { fetchPage = musicbrainzAre
     const finished = !artists.length || offset >= total;
     store.transaction(() => {
       for (const artist of artists) {
+        if (artist.country && !isFilipinoArtist(artist)) continue;
         for (const id of deezerArtistIds(artist)) {
+          const known = store.get('SELECT is_opm, enriched, mbid FROM artists WHERE deezer_id = ?', id);
+          if (known && !known.is_opm && known.enriched && !known.mbid) continue;
           store.upsertArtist({ id, name: artist.name, isOpm: true, seedSource: 'opm-musicbrainz' });
         }
       }
