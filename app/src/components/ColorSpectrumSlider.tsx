@@ -23,6 +23,7 @@ export const ColorSpectrumSlider: React.FC<ColorSpectrumSliderProps> = ({
         <span>Color Spectrum Filter</span>
         {selectedColor && (
           <button
+            type="button"
             onClick={() => onColorSelect(null)}
             className="inline-flex min-h-11 items-center px-2 text-[var(--text-primary)] hover:underline"
           >
@@ -31,12 +32,14 @@ export const ColorSpectrumSlider: React.FC<ColorSpectrumSliderProps> = ({
         )}
       </div>
 
-      <div className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-none">
+      <div className="flex items-center space-x-2 -mx-1 overflow-x-auto px-1 py-1.5 scrollbar-none" role="group" aria-label="Colour">
         {SPECTRUM_COLORS.map((c, idx) => {
           const isSelected = selectedColor === c.hex;
           return (
             <button
               key={idx}
+              type="button"
+              aria-pressed={isSelected}
               onClick={() => onColorSelect(c.hex)}
               className={`min-h-11 flex-shrink-0 flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs transition-[border-color,background-color,color] duration-200 border ${
                 isSelected

@@ -2,18 +2,20 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Compass, RefreshCw } from 'lucide-react';
+import { ChevronDown, Compass, RefreshCw } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
 import { ColorSpectrumSlider } from '@/components/ColorSpectrumSlider';
+import { SurpriseButton } from '@/components/SurpriseButton';
+import { rememberBrowse } from '@/lib/browseReturn';
 import { findExploreColor } from '@/lib/exploreColors';
+import { EXPLORE_DECADES, EXPLORE_GENRES, EXPLORE_TONES, findExploreGenre, findExploreTone } from '@/lib/exploreFilters';
 import { getArtworkSources } from '@/lib/artworkSources';
 import { lensCopy } from '@/lib/lensCopy';
 import type { AlbumSummary, CatalogLens } from '@/lib/types';
 
-const DECADES = ['1960', '1970', '1980', '1990', '2000', '2010', '2020'];
 const PAGE_SIZE = 48;
 
-type ExploreParam = 'lens' | 'color' | 'decade';
+type ExploreParam = 'lens' | 'color' | 'decade' | 'genre' | 'tone';
 
 export default function ExplorePage() {
   // useSearchParams needs a Suspense boundary for the page to prerender.
@@ -21,6 +23,40 @@ export default function ExplorePage() {
     <Suspense fallback={<div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 min-h-screen" />}>
       <ExploreView />
     </Suspense>
+  );
+}
+
+interface FilterChipsProps {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+  selected: string | null;
+  /** Null when the selected chip is pressed again. */
+  onSelect: (value: string | null) => void;
+}
+
+function FilterChips({ label, options, selected, onSelect }: FilterChipsProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
+      <span className="mr-1 text-xs font-mono text-[var(--text-muted)]" aria-hidden="true">{label}</span>
+      {options.map((option) => {
+        const isSelected = selected === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onSelect(isSelected ? null : option.value)}
+            className={`min-h-10 px-3 py-1 rounded-full text-xs font-mono transition-colors ${
+              isSelected
+                ? 'theme-info-fill font-medium'
+                : 'bg-[var(--tag-bg)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -34,7 +70,12 @@ function ExploreView() {
   const activeLens = searchParams.get('lens') || searchParams.get('collection');
   const activeColor = findExploreColor(searchParams.get('color'));
   const decadeParam = searchParams.get('decade');
-  const activeDecade = decadeParam && DECADES.includes(decadeParam) ? decadeParam : null;
+  const activeDecade = EXPLORE_DECADES.find((decade) => decade === decadeParam) ?? null;
+  const activeGenre = findExploreGenre(searchParams.get('genre'));
+  const activeTone = findExploreTone(searchParams.get('tone'));
+
+  const currentSearch = searchParams.toString();
+  useEffect(() => rememberBrowse(currentSearch ? `/explore?${currentSearch}` : '/explore'), [currentSearch]);
 
   const setParams = useCallback((changes: Partial<Record<ExploreParam, string | null>>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -97,7 +138,7 @@ function ExploreView() {
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const filterKey = JSON.stringify([activeLens, activeColor?.id ?? null, activeDecade]);
+  const filterKey = JSON.stringify([activeLens, activeColor?.id ?? null, activeDecade, activeGenre?.id ?? null, activeTone?.id ?? null]);
   const [page, setPage] = useState({ filterKey: '', offset: 0 });
   const offset = page.filterKey === filterKey ? page.offset : 0;
 
@@ -117,6 +158,8 @@ function ExploreView() {
     if (activeLens) params.set('lens', activeLens);
     if (activeColor) params.set('color', activeColor.id);
     if (activeDecade) params.set('decade', activeDecade);
+    if (activeGenre) params.set('genre', activeGenre.id);
+    if (activeTone) params.set('filter', activeTone.id);
 
     fetch(`/api/discover?${params.toString()}`, { signal: controller.signal })
       .then((response) => {
@@ -143,12 +186,12 @@ function ExploreView() {
       isCurrentRequest = false;
       controller.abort();
     };
-    // filterKey stands for the three filters.
+    // filterKey stands for every filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterKey, offset, retry]);
 
-  const hasFilters = Boolean(activeLens || activeColor || activeDecade);
-  const resetFilters = () => setParams({ lens: null, color: null, decade: null });
+  const hasFilters = Boolean(activeLens || activeColor || activeDecade || activeGenre || activeTone);
+  const resetFilters = () => setParams({ lens: null, color: null, decade: null, genre: null, tone: null });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
@@ -163,8 +206,9 @@ function ExploreView() {
           Explore Visual Language
         </h1>
         <p className="text-sm text-[var(--text-muted)] max-w-2xl">
-          Browse the catalog through curated visual lenses, dominant colour and decade. Combine them to narrow the archive.
+          Browse the catalog through curated visual lenses, dominant colour, genre and decade. Combine them to narrow the archive.
         </p>
+        <SurpriseButton />
       </div>
 
       {/* Curated lenses */}
@@ -230,50 +274,60 @@ function ExploreView() {
         onColorSelect={(hex) => setParams({ color: findExploreColor(hex)?.id ?? null })}
       />
 
-      {/* Decade */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Decade">
-          <span className="text-xs font-mono text-[var(--text-muted)] mr-1">Decade:</span>
-          {DECADES.map((decade) => {
-            const isSelected = activeDecade === decade;
-            return (
-              <button
-                key={decade}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => setParams({ decade: isSelected ? null : decade })}
-                className={`min-h-10 px-3 py-1 rounded-full text-xs font-mono transition-colors ${
-                  isSelected
-                    ? 'theme-info-fill font-medium'
-                    : 'bg-[var(--tag-bg)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {decade.slice(2)}s
-              </button>
-            );
-          })}
+      {/* Genre, tone and decade */}
+      <div className="space-y-4 p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <label className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+              Genre
+              <span className="relative">
+                <select
+                  value={activeGenre?.id ?? ''}
+                  onChange={(event) => setParams({ genre: event.target.value || null })}
+                  className="min-h-11 cursor-pointer appearance-none rounded-full border border-[var(--border-color)] bg-[var(--tag-bg)] pl-3 pr-8 font-sans text-xs text-[var(--text-primary)]"
+                >
+                  <option value="">All genres</option>
+                  {EXPLORE_GENRES.map((genre) => <option key={genre.id} value={genre.id}>{genre.label}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2" aria-hidden="true" />
+              </span>
+            </label>
+            <FilterChips
+              label="Tone"
+              options={EXPLORE_TONES.map((tone) => ({ value: tone.id, label: tone.label }))}
+              selected={activeTone?.id ?? null}
+              onSelect={(tone) => setParams({ tone })}
+            />
+          </div>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="flex min-h-11 items-center space-x-1 px-2 text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              title="Reset all filters"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
-
-        {hasFilters && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="flex min-h-10 items-center space-x-1 px-2 text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-            title="Reset all filters"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Reset</span>
-          </button>
-        )}
+        <FilterChips
+          label="Decade"
+          options={EXPLORE_DECADES.map((decade) => ({ value: decade, label: `${decade}s` }))}
+          selected={activeDecade}
+          onSelect={(decade) => setParams({ decade })}
+        />
       </div>
 
       {/* Album grid */}
-      <section className="space-y-4" aria-live="polite" aria-busy={isLoading}>
+      <section className="space-y-4" aria-label="Covers" aria-busy={isLoading}>
         <div className="flex flex-wrap justify-between items-baseline gap-2 text-xs font-mono text-[var(--text-muted)]">
-          <span>
+          <span role="status">
             {selectedLens ? <span className="font-semibold theme-warning">{selectedLens.title} · </span> : null}
-            {isLoading && albums.length === 0 ? 'Loading covers…' : `${total} ${total === 1 ? 'cover' : 'covers'}`}
+            {isLoading && albums.length === 0 ? 'Loading covers…' : `${total.toLocaleString('en')} ${total === 1 ? 'cover' : 'covers'}`}
             {activeColor ? ` · ${activeColor.label}` : ''}
+            {activeGenre ? ` · ${activeGenre.label}` : ''}
+            {activeTone ? ` · ${activeTone.label}` : ''}
             {activeDecade ? ` · ${activeDecade}s` : ''}
           </span>
           {albums.length > 0 && <span>Showing {albums.length}</span>}
@@ -282,7 +336,7 @@ function ExploreView() {
         {isLoading && albums.length === 0 ? (
           <div className="recommendation-grid">
             {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="aspect-square bg-[var(--accent-soft)] rounded-lg animate-pulse" />
+              <div key={i} className="aspect-square bg-[var(--accent-soft)] rounded-2xl animate-pulse" />
             ))}
           </div>
         ) : albums.length === 0 && !error ? (
