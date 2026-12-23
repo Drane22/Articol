@@ -38,6 +38,11 @@ describe('ShareCardModal', () => {
     expect(markup.match(/checked=""/g)).toHaveLength(5);
   });
 
+  it('opens on the designs where only one set of controls fits', () => {
+    expect(markup.match(/aria-pressed="true"[^>]*>([^<]+)/)?.[1]).toBe('Design');
+    expect(markup.match(/<fieldset class="is-current"/g)).toHaveLength(1);
+  });
+
   it('starts with every line on and the album title in the field', () => {
     expect(markup.match(/type="checkbox"[^>]*checked=""/g)).toHaveLength(3);
     expect(markup).toMatch(/<input type="text"[^>]*value="Test Record"/);

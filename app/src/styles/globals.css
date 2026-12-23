@@ -791,6 +791,7 @@
 
 .share-studio {
   width: min(64rem, 100%);
+  height: min(calc(100dvh - var(--app-header-height, 4rem) - 2rem), 46rem);
 }
 
 /* DialogFrame's wrapper: header and actions stay, the middle scrolls. */
@@ -826,29 +827,24 @@
   min-height: 0;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
   gap: 2rem;
-  padding: 0.25rem 1.5rem 1.5rem;
+  padding: 0.25rem 1.5rem 1.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.share-studio {
-  --stage-height: min(38rem, calc(100dvh - var(--app-header-height, 4rem) - 13rem));
-}
-
-/* The stage keeps its height, so the controls stay put when the shape changes. */
+/* The poster takes whatever room the controls leave, whatever its shape. */
 .share-studio__stage {
-  container-type: inline-size;
+  container-type: size;
   display: grid;
-  height: var(--stage-height);
-  flex: none;
+  min-height: 0;
   place-items: center;
 }
 
 .share-studio__preview {
   position: relative;
-  width: min(100cqw, calc(var(--stage-height) * var(--ratio)));
+  width: min(100cqw, calc(100cqh * var(--ratio)));
   aspect-ratio: var(--ratio);
   overflow: hidden;
   border-radius: 0.6rem;
@@ -885,14 +881,36 @@
 .share-studio__choices {
   display: grid;
   min-width: 0;
-  gap: 1.25rem;
+  align-content: start;
+  gap: 1.1rem;
+}
+
+.share-studio__choices > fieldset {
+  min-width: 0;
+}
+
+.share-studio__tabs {
+  display: none;
 }
 
 .share-studio__choices legend {
-  margin-bottom: 0.65rem;
-  color: var(--text-primary);
+  overflow: hidden;
+  width: 100%;
+  margin-bottom: 0.5rem;
   font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-studio__legend {
+  margin-right: 0.6rem;
+  color: var(--text-primary);
   font-weight: 600;
+}
+
+.share-studio__note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
 }
 
 .share-studio__sizes {
@@ -939,9 +957,6 @@
   font-size: 0.75rem;
 }
 
-.share-studio__designs {
-  min-width: 0;
-}
 
 .share-studio__options {
   display: grid;
@@ -998,12 +1013,6 @@
   font-weight: 600;
 }
 
-.share-studio__description {
-  margin-top: 0.9rem;
-  color: var(--text-muted);
-  font-size: 0.8125rem;
-  line-height: 1.45;
-}
 
 .share-studio__parts {
   display: flex;
@@ -1141,7 +1150,11 @@
     max-height: none;
   }
 
-  .share-studio,
+  .share-studio {
+    width: 100%;
+    height: calc(100dvh - 1.5rem);
+  }
+
   .share-dialog-panel.artwork-focus-dialog {
     width: 100%;
     height: auto;
@@ -1155,43 +1168,20 @@
     font-size: 1.25rem;
   }
 
-  /* A column, not a grid: grid rows shrank here and the card covered the controls. */
   .share-studio__body {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: 1.1rem;
-    padding: 0.25rem 1rem 1rem;
+    gap: 0.9rem;
+    padding: 0.25rem 1rem 0.75rem;
   }
 
-  .share-studio {
-    --stage-height: 36dvh;
+  /* Never too small to judge; on a very short screen the body scrolls. */
+  .share-studio__stage {
+    min-height: 9rem;
+    flex: 1 1 0;
   }
 
   .share-studio__choices {
-    gap: 0.9rem;
-  }
-
-  .share-studio__choices legend {
-    margin-bottom: 0.4rem;
-  }
-
-  .share-size {
-    min-height: 2.75rem;
-  }
-
-  /* One sideways row keeps the poster in sight while choosing. */
-  .share-studio__options {
-    display: flex;
-    margin-inline: -1rem;
-    padding: 4px 1rem;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-
-  .share-option {
-    width: 5.5rem;
     flex: none;
   }
 
@@ -1357,29 +1347,118 @@
   }
 }
 
-/* The poster stays in sight while its design and words change. It lets go
-   while typing, when the keyboard needs the room. */
-@media (max-width: 767px) and (min-height: 600px) {
-  .share-studio__body:not(:has(.share-studio__title-input:focus)) .share-studio__stage {
-    position: sticky;
-    z-index: 1;
-    top: -0.25rem;
-    height: calc(var(--stage-height) + 0.75rem);
-    margin: 0 -1rem -0.75rem;
-    padding-inline: 1rem;
-    background: var(--bg-card);
+/* Too little room for everything at once: one set of controls at a time. */
+@media (max-width: 767px), (max-height: 759px), (max-width: 1199px) and (max-height: 959px) {
+  .share-studio__choices {
+    gap: 0.7rem;
+  }
+
+  .share-studio__tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0.2rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+  }
+
+  .share-studio__tabs button {
+    min-height: 2.5rem;
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .share-studio__tabs button[aria-pressed='true'] {
+    background: var(--text-primary);
+    color: var(--bg-card);
+  }
+
+  .share-studio__tabs button:focus-visible {
+    outline: 3px solid var(--accent-info);
+    outline-offset: 1px;
+  }
+
+  .share-studio__choices > fieldset:not(.is-current) {
+    display: none;
+  }
+
+  /* The tab already says which set this is. */
+  .share-studio__legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The designs in one sideways row. The sets share a height, so the poster
+   does not change size from tab to tab. */
+@media (max-width: 767px), (max-height: 480px) {
+  .share-studio__choices > fieldset {
+    height: 9.4rem;
+  }
+
+  .share-studio__options {
+    display: flex;
+    margin-inline: -1rem;
+    padding: 4px 1rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .share-option {
+    width: 6rem;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .share-option__label {
+    white-space: nowrap;
+  }
+}
+
+/* The three switches stay on one line on the narrowest phones. */
+@media (max-width: 359px) {
+  .share-studio__parts {
+    gap: 0.3rem;
+  }
+
+  .share-part {
+    gap: 0.25rem;
+    padding-inline: 0.5rem 0.6rem;
+  }
+}
+
+/* Tablets held upright fit all three sets in a taller dialog. */
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 960px) {
+  .share-studio {
+    height: min(calc(100dvh - var(--app-header-height, 4rem) - 2rem), 54rem);
   }
 }
 
 /* A phone on its side: card beside the designs, actions in one row. */
 @media (max-width: 1023px) and (max-height: 480px) and (min-width: 520px) {
-  .share-studio__body {
-    display: grid;
-    align-items: start;
+  .share-dialog-backdrop {
+    top: 0;
+    z-index: 60;
+    padding: 0;
   }
 
   .share-studio {
-    --stage-height: 58dvh;
+    height: calc(100dvh - 0.5rem);
+    max-height: none;
+  }
+
+  .share-studio__header {
+    padding-block: 0.3rem;
+  }
+
+  .share-studio__body {
+    display: grid;
+    padding-bottom: 0.4rem;
   }
 
   .share-studio__footer {

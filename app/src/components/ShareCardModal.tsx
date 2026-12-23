@@ -33,6 +33,9 @@ const SIZE_LABELS: Record<DownloadFormat, { label: string; detail: string; use: 
 };
 
 const PART_LABELS: Record<PosterPart, string> = { title: 'Title', artist: 'Artist and year', brand: 'articol' };
+/** Phones and short windows show one of these at a time; larger ones show all three. */
+const PANELS = [{ id: 'design', label: 'Design' }, { id: 'size', label: 'Size' }, { id: 'text', label: 'Text' }] as const;
+type Panel = (typeof PANELS)[number]['id'];
 const NO_TEXT: PosterText = { hide: POSTER_PARTS };
 const TYPING_PAUSE_MS = 500;
 
@@ -58,6 +61,7 @@ function toHeading(input: string, albumTitle: string): string {
 export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCardModalProps) {
   const [design, setDesign] = useState<Design>('cover');
   const [size, setSize] = useState<DownloadFormat>('post');
+  const [panel, setPanel] = useState<Panel>('design');
   const [titleInput, setTitleInput] = useState(album.title);
   const [heading, setHeading] = useState('');
   const [hidden, setHidden] = useState<PosterPart[]>([]);
@@ -191,8 +195,17 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
             </div>
 
             <div className="share-studio__choices">
-              <fieldset disabled={isSharing}>
-                <legend>Size</legend>
+              <div className="share-studio__tabs" role="group" aria-label="Poster options">
+                {PANELS.map(({ id, label }) => (
+                  <button key={id} type="button" aria-pressed={panel === id} onClick={() => setPanel(id)}>{label}</button>
+                ))}
+              </div>
+
+              <fieldset className={panel === 'size' ? 'is-current' : undefined} disabled={isSharing}>
+                <legend>
+                  <span className="share-studio__legend">Size</span>
+                  <span className="share-studio__note">{width} × {height} pixels, {SIZE_LABELS[size].use}</span>
+                </legend>
                 <div className="share-studio__sizes">
                   {DOWNLOAD_FORMATS.map((format) => (
                     <label key={format} className="share-size">
@@ -211,8 +224,11 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
                 </div>
               </fieldset>
 
-              <fieldset className="share-studio__designs" disabled={isSharing}>
-                <legend>Design</legend>
+              <fieldset className={panel === 'design' ? 'is-current' : undefined} disabled={isSharing}>
+                <legend>
+                  <span className="share-studio__legend">Design</span>
+                  <span className="share-studio__note">{current.description}</span>
+                </legend>
                 <div className="share-studio__options">
                   {DESIGNS.map((option) => (
                     <label
@@ -238,13 +254,13 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
                     </label>
                   ))}
                 </div>
-                <p className="share-studio__description">
-                  {current.description}. {width} × {height} pixels, {SIZE_LABELS[size].use}.
-                </p>
               </fieldset>
 
-              <fieldset disabled={isSharing}>
-                <legend>Text</legend>
+              <fieldset className={panel === 'text' ? 'is-current' : undefined} disabled={isSharing}>
+                <legend>
+                  <span className="share-studio__legend">Text</span>
+                  <span className="share-studio__note">Choose what is printed</span>
+                </legend>
                 <div className="share-studio__parts">
                   {POSTER_PARTS.map((part) => (
                     <label key={part} className="share-part">
