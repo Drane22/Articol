@@ -2,7 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronDown, ChevronLeft, ChevronRight, Compass, RefreshCw } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Compass, RefreshCw } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
 import { CardSkeletonGrid } from '@/components/CardSkeletonGrid';
 import { ColorSpectrumSlider } from '@/components/ColorSpectrumSlider';
@@ -223,6 +223,11 @@ function ExploreView() {
   }, [filterKey, offset, retry]);
 
   const hasFilters = Boolean(activeLens || activeColor || activeDecade || activeGenre || activeTone);
+  const backToTop = () => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    document.getElementById('main-content')?.focus({ preventScroll: true });
+  };
   const resetFilters = () => setParams({ lens: null, color: null, decade: null, genre: null, tone: null });
 
   return (
@@ -370,7 +375,7 @@ function ExploreView() {
         ) : albums.length === 0 && !error ? (
           <div className="text-center py-20 border border-dashed border-[var(--border-color)] rounded-xl space-y-2">
             <p className="text-sm text-[var(--text-muted)]">No covers match this combination.</p>
-            <button type="button" onClick={resetFilters} className="text-xs font-mono theme-info hover:underline">
+            <button type="button" onClick={resetFilters} className="min-h-11 px-3 text-xs font-mono theme-info underline underline-offset-4">
               Clear filters to view all covers
             </button>
           </div>
@@ -396,6 +401,15 @@ function ExploreView() {
               className="premium-button premium-button--secondary min-h-11"
             >
               {isLoading ? 'Loading covers…' : 'Load more covers'}
+            </button>
+          </div>
+        )}
+        {albums.length >= PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 text-xs font-mono text-[var(--text-muted)]">
+            <span>Showing {albums.length.toLocaleString('en')} of {total.toLocaleString('en')}</span>
+            <button type="button" onClick={backToTop} className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[var(--text-primary)] underline underline-offset-4">
+              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to top
             </button>
           </div>
         )}

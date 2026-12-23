@@ -1804,7 +1804,9 @@
   gap: 0.7rem;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  padding: 0.15rem 0.1rem 0.65rem;
+  /* Room for the shadow of the chosen card, without moving what follows. */
+  padding: 0.2rem 0.1rem 2.25rem;
+  margin-bottom: -1.6rem;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
@@ -1878,7 +1880,8 @@
 }
 
 .lens-card__eyebrow {
-  color: color-mix(in srgb, var(--collection-accent) 70%, var(--text-muted));
+  /* Mostly text color: the pale accents alone cannot be read on white. */
+  color: color-mix(in srgb, var(--collection-accent) 40%, var(--text-primary));
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.6875rem;
   letter-spacing: 0.14em;
