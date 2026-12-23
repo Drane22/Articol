@@ -4,64 +4,72 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Compass, Bookmark, Sun, Moon, Globe, Search, X, Loader2, ChevronDown } from 'lucide-react';
-import { AlbumSummary, SearchScope } from '../lib/types';
+import type { AlbumSummary, SearchScope } from '../lib/types';
+import { SEARCH_SCOPES, useAlbumSearch } from '../lib/useAlbumSearch';
 import { CoverArtwork } from './CoverArtwork';
 import { STOREFRONTS, useCountry } from './CountryProvider';
 
-interface HeaderProps {
-  country?: string;
-  onCountryChange?: (c: string) => void;
+const RESULT_ID = 'global-search-result-';
+
+function storedTheme(): 'dark' | 'light' | null {
+  try {
+    const value = window.localStorage.getItem('articol_theme');
+    return value === 'dark' || value === 'light' ? value : null;
+  } catch {
+    return null;
+  }
 }
 
-export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
+function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+}
+
+export const Header: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
-  const countryContext = useCountry();
-  const selectedCountry = country || countryContext.country;
+  const { country, setCountry } = useCountry();
   const [darkMode, setDarkMode] = useState(true);
-  const [themeReady, setThemeReady] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<AlbumSummary[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
   const [searchScope, setSearchScope] = useState<SearchScope>('all');
   const headerRef = useRef<HTMLElement>(null);
   const searchContainerRef = useRef<HTMLElement>(null);
-  const searchRequestIdRef = useRef(0);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const { results: searchResults, isLoading: isSearching, error: searchError } = useAlbumSearch({
+    query: searchQuery,
+    scope: searchScope,
+    limit: 8,
+    enabled: isSearchOpen && pathname !== '/',
+  });
+  // Arrow keys move through the results; -1 is the input itself.
+  const [activeResult, setActiveResult] = useState(-1);
+  useEffect(() => setActiveResult(-1), [searchQuery, searchScope]);
 
-  const searchScopes: Array<{ value: SearchScope; label: string }> = [
-    { value: 'all', label: 'All' },
-    { value: 'title', label: 'Album title' },
-    { value: 'artist', label: 'Artist' },
-  ];
-
+  // The layout's inline script has already set the class. Until the visitor
+  // picks a theme, the page follows the system setting.
   useEffect(() => {
-    try {
-      const storedTheme = window.localStorage.getItem('articol_theme');
-      const nextDarkMode = storedTheme === 'dark'
-        ? true
-        : storedTheme === 'light'
-          ? false
-          : document.documentElement.classList.contains('dark');
-      setDarkMode(nextDarkMode);
-    } catch {
-      setDarkMode(document.documentElement.classList.contains('dark'));
-    }
-    setThemeReady(true);
+    setDarkMode(document.documentElement.classList.contains('dark'));
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const followSystem = () => {
+      if (storedTheme()) return;
+      applyTheme(system.matches);
+      setDarkMode(system.matches);
+    };
+    system.addEventListener('change', followSystem);
+    return () => system.removeEventListener('change', followSystem);
   }, []);
 
-  useEffect(() => {
-    if (!themeReady) return;
-
-    document.documentElement.classList.toggle('dark', darkMode);
-    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    applyTheme(next);
     try {
-      window.localStorage.setItem('articol_theme', darkMode ? 'dark' : 'light');
+      window.localStorage.setItem('articol_theme', next ? 'dark' : 'light');
     } catch {
-      // Theme still applies for this session when storage is unavailable.
+      // The theme still applies for this visit when storage is unavailable.
     }
-  }, [darkMode, themeReady]);
+  };
 
   useEffect(() => {
     const header = headerRef.current;
@@ -87,54 +95,12 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
   }, []);
 
   useEffect(() => {
-    const requestId = ++searchRequestIdRef.current;
-    if (!isSearchOpen || pathname === '/') return;
-
-    const controller = new AbortController();
-    const trimmedQuery = searchQuery.trim();
-    if (!countryContext.ready) return () => controller.abort();
-    if (!trimmedQuery) {
-      setSearchResults([]);
-      setIsSearching(false);
-      setSearchError(null);
-      return () => controller.abort();
-    }
-
-    const timeout = window.setTimeout(() => {
-      setIsSearching(true);
-      setSearchError(null);
-      fetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}&country=${selectedCountry}&limit=8&scope=${searchScope}`, {
-        signal: controller.signal,
-      })
-        .then(async (response) => {
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error || 'Search failed');
-          return data;
-        })
-        .then((data) => {
-          if (requestId !== searchRequestIdRef.current) return;
-          setSearchResults(data.results || []);
-          setIsSearching(false);
-        })
-        .catch((error: Error) => {
-          if (error.name === 'AbortError' || requestId !== searchRequestIdRef.current) return;
-          setSearchResults([]);
-          setIsSearching(false);
-          setSearchError('Search is unavailable right now. Try again.');
-        });
-    }, 250);
-
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [countryContext.ready, isSearchOpen, pathname, searchQuery, searchScope, selectedCountry]);
-
-  useEffect(() => {
     if (!isSearchOpen || pathname === '/') return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsSearchOpen(false);
+      if (event.key !== 'Escape') return;
+      setIsSearchOpen(false);
+      searchButtonRef.current?.focus();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -157,6 +123,21 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isSearchOpen, pathname]);
 
+  // "/" opens search anywhere, except while typing or inside a dialog.
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      if (pathname === '/') document.getElementById('home-search-input')?.focus();
+      else setIsSearchOpen(true);
+    };
+    document.addEventListener('keydown', handleShortcut);
+    return () => document.removeEventListener('keydown', handleShortcut);
+  }, [pathname]);
+
   const handleSearchClick = () => {
     if (pathname === '/') {
       const homeSearch = document.getElementById('home-search-input') as HTMLInputElement | null;
@@ -178,20 +159,20 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
     router.push(`/album/${album.itunesCollectionId}`);
   };
 
-  const handleHeaderQueryChange = (value: string) => {
-    searchRequestIdRef.current += 1;
-    setSearchQuery(value);
-    setSearchResults([]);
-    setSearchError(null);
-    setIsSearching(Boolean(value.trim()));
-  };
-
-  const handleHeaderScopeChange = (scope: SearchScope) => {
-    searchRequestIdRef.current += 1;
-    setSearchScope(scope);
-    setSearchResults([]);
-    setSearchError(null);
-    setIsSearching(Boolean(searchQuery.trim()));
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      const album = searchResults[Math.max(0, activeResult)];
+      if (album) handleSearchResultSelect(album);
+      return;
+    }
+    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || !searchResults.length) return;
+    event.preventDefault();
+    const last = searchResults.length - 1;
+    const next = event.key === 'ArrowDown'
+      ? (activeResult >= last ? -1 : activeResult + 1)
+      : (activeResult < 0 ? last : activeResult - 1);
+    setActiveResult(next);
+    if (next >= 0) document.getElementById(`${RESULT_ID}${next}`)?.scrollIntoView({ block: 'nearest' });
   };
 
   return (
@@ -212,6 +193,7 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
         <nav ref={searchContainerRef} className="relative order-3 col-span-2 flex w-full min-w-0 items-center gap-1.5 text-sm font-medium md:order-none md:ml-auto md:w-auto md:gap-6">
           <div className="min-w-0 flex-1 md:relative md:flex-none">
             <button
+              ref={searchButtonRef}
               type="button"
               onClick={handleSearchClick}
               aria-expanded={pathname !== '/' ? isSearchOpen : undefined}
@@ -234,16 +216,23 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
                   <input
                     autoFocus
                     value={searchQuery}
-                    onChange={(event) => handleHeaderQueryChange(event.target.value)}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    onKeyDown={handleSearchKeyDown}
+                    role="combobox"
+                    aria-expanded={searchResults.length > 0}
+                    aria-controls="global-search-results"
+                    aria-autocomplete="list"
+                    aria-activedescendant={activeResult >= 0 ? `${RESULT_ID}${activeResult}` : undefined}
+                    autoComplete="off"
                     placeholder="Search an album or artist..."
-                    className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                    className="min-w-0 flex-1 bg-transparent text-base sm:text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                     aria-label="Search albums or artists"
                   />
                   {isSearching && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--text-muted)]" />}
                   {searchQuery && !isSearching && (
                     <button
                       type="button"
-                      onClick={() => handleHeaderQueryChange('')}
+                      onClick={() => setSearchQuery('')}
                       className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)]"
                       aria-label="Clear search"
                     >
@@ -252,13 +241,13 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-color)] px-3 py-2" aria-label="Search by">
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-color)] px-3 py-2" role="group" aria-label="Search by">
                   <span className="mr-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Search by</span>
-                  {searchScopes.map((scope) => (
+                  {SEARCH_SCOPES.map((scope) => (
                     <button
                       key={scope.value}
                       type="button"
-                      onClick={() => handleHeaderScopeChange(scope.value)}
+                      onClick={() => setSearchScope(scope.value)}
                       aria-pressed={searchScope === scope.value}
                       className={`min-h-10 rounded-full border px-2.5 text-[11px] transition-colors ${
                         searchScope === scope.value
@@ -272,36 +261,43 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
                 </div>
 
                 <div className="max-h-[min(24rem,60vh)] overflow-y-auto">
-                  {isSearching && <p className="px-4 py-4 text-xs text-[var(--text-muted)]">Finding records...</p>}
+                  {!searchQuery.trim() && <p className="px-4 py-4 text-xs text-[var(--text-muted)]">Type an album or artist name.</p>}
+                  {isSearching && <p className="px-4 py-4 text-xs text-[var(--text-muted)]" role="status">Finding records...</p>}
                   {!isSearching && searchError && (
                     <p className="px-4 py-4 text-xs theme-danger" role="alert">{searchError}</p>
                   )}
                   {!isSearching && !searchError && searchQuery.trim() && searchResults.length === 0 && (
                     <p className="px-4 py-4 text-xs text-[var(--text-muted)]">No albums or artists found.</p>
                   )}
-                  {!isSearching && searchResults.map((album) => (
-                    <button
+                  <div id="global-search-results" role="listbox" aria-label="Albums">
+                  {searchResults.map((album, index) => (
+                    <div
                       key={album.itunesCollectionId}
-                      type="button"
+                      id={`${RESULT_ID}${index}`}
+                      role="option"
+                      aria-selected={index === activeResult}
                       onClick={() => handleSearchResultSelect(album)}
-                      className="flex w-full items-center gap-3 border-b border-[var(--border-color)] px-3 py-2.5 text-left last:border-b-0 hover:bg-[var(--accent-soft)]"
+                      onPointerMove={() => setActiveResult(index)}
+                      className={`flex w-full cursor-pointer items-center gap-3 border-b border-[var(--border-color)] px-3 py-2.5 text-left last:border-b-0 ${index === activeResult ? 'bg-[var(--accent-soft)]' : ''}`}
                     >
                       <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded bg-[var(--accent-soft)]">
                         <CoverArtwork src={album.artworkUrl} alt="" sizes="40px" />
                       </div>
                       <span className="min-w-0 flex-1">
                         <strong className="block truncate text-xs font-medium text-[var(--text-primary)]">{album.title}</strong>
-                        <small className="mt-0.5 block truncate text-[11px] text-[var(--text-muted)]">{album.artistName} - {album.releaseYear}</small>
+                        <small className="mt-0.5 block truncate text-[11px] text-[var(--text-muted)]">{album.artistName}{album.releaseYear ? ` · ${album.releaseYear}` : ''}</small>
                       </span>
-                    </button>
+                    </div>
                   ))}
+                  </div>
                 </div>
               </div>
             )}
           </div>
           <Link
             href="/explore"
-              className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
+            aria-current={pathname === '/explore' ? 'page' : undefined}
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
               pathname === '/explore' ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold md:bg-transparent' : 'text-[var(--text-muted)]'
             }`}
           >
@@ -310,7 +306,8 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
           </Link>
           <Link
             href="/saved"
-              className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
+            aria-current={pathname === '/saved' ? 'page' : undefined}
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
               pathname === '/saved' ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold md:bg-transparent' : 'text-[var(--text-muted)]'
             }`}
           >
@@ -325,12 +322,9 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
           <div className="relative flex min-h-11 min-w-[5.25rem] items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-2 text-xs text-[var(--text-muted)]">
             <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <select
-              value={selectedCountry}
+              value={country}
               aria-label="Storefront country"
-              onChange={(e) => {
-                countryContext.setCountry(e.target.value);
-                onCountryChange?.(e.target.value);
-              }}
+              onChange={(event) => setCountry(event.target.value)}
               className="min-h-11 w-full appearance-none cursor-pointer border-none bg-transparent px-0.5 pr-4 text-xs font-medium text-[var(--text-primary)] outline-none"
             >
               {STOREFRONTS.map((c) => (
@@ -344,11 +338,11 @@ export const Header: React.FC<HeaderProps> = ({ country, onCountryChange }) => {
 
           {/* Dark / Light Mode Toggle */}
           <button
-            onClick={() => setDarkMode((current) => !current)}
+            type="button"
+            onClick={toggleTheme}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-[var(--border-color)] p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)]"
             title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-pressed={darkMode}
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>

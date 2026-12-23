@@ -1,240 +1,241 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
-import { Search, Loader2, Sparkles, ArrowRight } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Search, Loader2, Sparkles, ArrowRight, X } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
-import { AlbumSummary, SearchScope } from '@/lib/types';
-import { useDebounce } from 'use-debounce';
-import { CoverArtwork } from '@/components/CoverArtwork';
-import { useCountry } from '@/components/CountryProvider';
+import { SurpriseButton } from '@/components/SurpriseButton';
+import { rememberBrowse } from '@/lib/browseReturn';
+import { clearRecentAlbums, useRecentAlbums } from '@/lib/recentAlbums';
+import type { AlbumSummary, SearchScope } from '@/lib/types';
+import { SEARCH_SCOPES, useAlbumSearch } from '@/lib/useAlbumSearch';
+
+const RECENT_SHOWN = 6;
+
+/** Reports `?q=` and `?scope=` changes. A separate component, so that only it
+ * (and not the whole page) is left out of the prerendered HTML. */
+function SearchUrlReader({ onChange }: { onChange: (query: string, scope: SearchScope) => void }) {
+  const searchParams = useSearchParams();
+  const query = searchParams.get('q') ?? '';
+  const scope = SEARCH_SCOPES.find((option) => option.value === searchParams.get('scope'))?.value ?? 'all';
+  useEffect(() => onChange(query, scope), [onChange, query, scope]);
+  return null;
+}
+
+function homePath(query: string, scope: SearchScope): string {
+  if (!query) return '/';
+  const params = new URLSearchParams({ q: query });
+  if (scope !== 'all') params.set('scope', scope);
+  return `/?${params}`;
+}
 
 export default function HomePage() {
-  const router = useRouter();
   const [query, setQuery] = useState('');
-  const [debouncedQuery] = useDebounce(query, 300);
-  const [results, setResults] = useState<AlbumSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const { country, ready } = useCountry();
-  const [seedSpotlight, setSeedSpotlight] = useState<AlbumSummary[]>([]);
+  const [scope, setScope] = useState<SearchScope>('all');
+  const { results, isLoading, error, retry } = useAlbumSearch({ query, scope, limit: 50 });
+  const hasQuery = query.trim().length > 0;
+
+  // The search lives in the URL, so it survives a reload, the back button and
+  // sharing. `urlPath` is the URL as this page last wrote or read it.
+  const urlPath = useRef<string | null>(null);
+  const readUrl = useCallback((urlQuery: string, urlScope: SearchScope) => {
+    const path = homePath(urlQuery, urlScope);
+    if (path === urlPath.current) return;
+    const isFirstRead = urlPath.current === null;
+    urlPath.current = path;
+    rememberBrowse(path);
+    // Keep text typed before the URL was first read.
+    if (isFirstRead && !urlQuery) return;
+    setQuery(urlQuery);
+    setScope(urlScope);
+  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const path = homePath(query.trim(), scope);
+      if (urlPath.current === null || path === urlPath.current) return;
+      urlPath.current = path;
+      rememberBrowse(path);
+      window.history.replaceState(null, '', path);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, scope]);
+
+  const [spotlight, setSpotlight] = useState<AlbumSummary[]>([]);
   const [spotlightError, setSpotlightError] = useState(false);
   const [spotlightRetry, setSpotlightRetry] = useState(0);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchRetry, setSearchRetry] = useState(0);
-  const [searchScope, setSearchScope] = useState<SearchScope>('all');
-  const latestQueryRef = useRef('');
-  const latestSearchKeyRef = useRef('');
-
-  const searchScopes: Array<{ value: SearchScope; label: string }> = [
-    { value: 'all', label: 'All' },
-    { value: 'title', label: 'Album title' },
-    { value: 'artist', label: 'Artist' },
-  ];
-
-  // Fetch seed spotlight on mount
   useEffect(() => {
-    if (!ready) return;
-    setSpotlightError(false);
-    fetch(`/api/discover?featured=true&country=${country}`)
-      .then(res => {
-        if (!res.ok) throw new Error('Featured covers failed to load');
-        return res.json();
-      })
-      .then(data => {
-        setSeedSpotlight(data.albums || []);
-        setSpotlightError(!data.albums?.length);
-      })
-      .catch(() => { setSeedSpotlight([]); setSpotlightError(true); });
-  }, [country, ready, spotlightRetry]);
-
-  // Search execution when debounced query changes
-  useEffect(() => {
-    if (!ready) return;
-    if (!debouncedQuery.trim()) {
-      setResults([]);
-      setIsLoading(false);
-      setSearchError(null);
-      return;
-    }
-
     const controller = new AbortController();
-    let isCurrentRequest = true;
-    const requestQuery = debouncedQuery.trim();
-    const requestKey = `${requestQuery}|${country}|${searchScope}`;
-    latestSearchKeyRef.current = requestKey;
-    setIsLoading(true);
-    setSearchError(null);
-    fetch(`/api/search?q=${encodeURIComponent(requestQuery)}&country=${country}&limit=50&scope=${searchScope}`, {
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Search failed');
-        return data;
+    setSpotlightError(false);
+    fetch('/api/discover?featured=true', { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error('Featured covers failed to load');
+        return response.json();
       })
       .then((data) => {
-        if (!isCurrentRequest || latestQueryRef.current !== requestQuery || latestSearchKeyRef.current !== requestKey) return;
-        setResults(data.results || []);
-        setIsLoading(false);
+        setSpotlight(data.albums || []);
+        setSpotlightError(!data.albums?.length);
       })
-      .catch((err) => {
-        if (
-          err.name === 'AbortError' ||
-          !isCurrentRequest ||
-          latestQueryRef.current !== requestQuery ||
-          latestSearchKeyRef.current !== requestKey
-        ) return;
-        console.error('Search error:', err);
-        setResults([]);
-        setSearchError('Search is unavailable right now. Please try again.');
-        setIsLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setSpotlightError(true);
       });
+    return () => controller.abort();
+  }, [spotlightRetry]);
 
-    return () => {
-      isCurrentRequest = false;
-      controller.abort();
-    };
-  }, [debouncedQuery, country, ready, searchRetry, searchScope]);
-
-  const handleQueryChange = (value: string) => {
-    latestQueryRef.current = value.trim();
-    latestSearchKeyRef.current = `${value.trim()}|${country}|${searchScope}`;
-    setQuery(value);
-    setResults([]);
-    setSearchError(null);
-    setIsLoading(Boolean(value.trim()));
-  };
-
-  const handleScopeChange = (scope: SearchScope) => {
-    latestSearchKeyRef.current = `${query.trim()}|${country}|${scope}`;
-    setSearchScope(scope);
-    setResults([]);
-    setSearchError(null);
-    setIsLoading(Boolean(query.trim()));
-  };
+  const recentAlbums = useRecentAlbums();
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
-      
-      {/* Hero Section */}
+      <Suspense fallback={null}>
+        <SearchUrlReader onChange={readUrl} />
+      </Suspense>
+
+      {/* Hero */}
       <section className="text-center max-w-3xl mx-auto space-y-6 pt-6">
-        <h1 className="text-4xl sm:text-6xl font-serif font-normal tracking-tight text-[var(--text-primary)] leading-[1.1]">
+        <h1 className="text-4xl sm:text-6xl font-serif font-normal tracking-tight text-[var(--text-primary)] leading-[1.1] text-balance">
           Find records by the way they look.
         </h1>
         <p className="text-base sm:text-lg text-[var(--text-muted)] font-sans max-w-2xl mx-auto leading-relaxed">
           Search an album, study its artwork, and discover records with a similar visual language.
         </p>
 
-        {/* Restrained Editorial Search Bar */}
-        <div className="relative max-w-xl mx-auto pt-2">
+        <div className="relative max-w-xl mx-auto pt-2" role="search">
           <div className="relative flex items-center overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] shadow-lg transition-[border-color,background-color,box-shadow] duration-200 focus-within:border-[var(--text-primary)]">
-            <Search className="w-5 h-5 text-[var(--text-muted)] ml-4 flex-shrink-0" />
+            <Search className="w-5 h-5 text-[var(--text-muted)] ml-4 flex-shrink-0" aria-hidden="true" />
             <input
               id="home-search-input"
               type="text"
               value={query}
-              onChange={(e) => handleQueryChange(e.target.value)}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}
               placeholder="Search album or artist..."
-              className="w-full py-4 px-3 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
+              aria-label="Search albums or artists"
+              enterKeyHint="search"
+              autoComplete="off"
+              className="w-full py-4 px-3 bg-transparent text-base sm:text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none"
             />
-            {isLoading && <Loader2 className="w-5 h-5 text-[var(--text-muted)] animate-spin mr-4 flex-shrink-0" />}
+            {isLoading && <Loader2 className="w-5 h-5 text-[var(--text-muted)] animate-spin mr-4 flex-shrink-0" aria-hidden="true" />}
+            {hasQuery && !isLoading && (
+              <button type="button" onClick={() => setQuery('')} className="icon-button icon-button--quiet mr-1 shrink-0" aria-label="Clear search">
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {!hasQuery && <kbd className="key-hint mr-4 hidden md:inline-flex" title="Press / to search">/</kbd>}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-3" aria-label="Search by">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Search by</span>
-            {searchScopes.map((scope) => (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-3" role="group" aria-label="Search by">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]" aria-hidden="true">Search by</span>
+            {SEARCH_SCOPES.map((option) => (
               <button
-                key={scope.value}
+                key={option.value}
                 type="button"
-                onClick={() => handleScopeChange(scope.value)}
-                aria-pressed={searchScope === scope.value}
+                onClick={() => setScope(option.value)}
+                aria-pressed={scope === option.value}
                 className={`min-h-10 rounded-full border px-3 text-xs transition-colors ${
-                  searchScope === scope.value
+                  scope === option.value
                     ? 'border-[var(--text-primary)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
                     : 'border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {scope.label}
+                {option.label}
               </button>
             ))}
           </div>
-
         </div>
+
+        {!hasQuery && <SurpriseButton />}
       </section>
 
-      {/* Live Search Results Grid (when searching) */}
-      {query.trim().length > 0 && (
-        <section className="space-y-6 pt-4">
-          <div className="flex justify-between items-center border-b border-[var(--border-color)] pb-3">
-            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">
-              Search Results
-            </h2>
-            <span className="text-xs font-mono text-[var(--text-muted)]">
-              {results.length} albums found · {searchScopes.find((scope) => scope.value === searchScope)?.label}
+      {/* Search results */}
+      {hasQuery && (
+        <section className="space-y-6 pt-4" aria-busy={isLoading}>
+          <div className="flex justify-between items-center gap-3 border-b border-[var(--border-color)] pb-3">
+            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Search Results</h2>
+            <span className="text-xs font-mono text-[var(--text-muted)]" role="status">
+              {isLoading
+                ? 'Searching…'
+                : error ? '' : `${results.length} ${results.length === 1 ? 'album' : 'albums'} found`}
             </span>
           </div>
 
           {isLoading ? (
-            <div className="recommendation-grid">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="aspect-square bg-[var(--accent-soft)] rounded-lg animate-pulse" />
+            <div className="recommendation-grid" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} className="aspect-square bg-[var(--accent-soft)] rounded-2xl animate-pulse" />
               ))}
             </div>
-          ) : searchError ? (
+          ) : error ? (
             <div className="text-center py-12 text-[var(--text-muted)] space-y-3">
-              <p className="text-sm theme-danger" role="alert">{searchError}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsLoading(true);
-                  setSearchRetry((value) => value + 1);
-                }}
-                className="min-h-11 rounded-full bg-[var(--accent-soft)] px-4 text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--border-color)]"
-              >
-                Try again
-              </button>
+              <p className="text-sm theme-danger" role="alert">{error}</p>
+              <button type="button" onClick={retry} className="premium-button premium-button--secondary">Try again</button>
             </div>
           ) : results.length === 0 ? (
             <div className="text-center py-12 text-[var(--text-muted)] space-y-2">
-              <p className="text-sm">No albums found matching "{query}"</p>
-              <p className="text-xs">Try searching for famous albums like "Abbey Road", "Kind of Blue", or "Igor".</p>
+              <p className="text-sm">No albums found matching “{query.trim()}”</p>
+              <p className="text-xs">
+                {scope === 'all'
+                  ? 'The catalog holds well-known albums only. Try the artist’s name, or browse Explore.'
+                  : 'Try searching by “All” instead.'}
+              </p>
             </div>
           ) : (
             <div className="recommendation-grid">
-              {results.map((alb) => (
-                <AlbumCard key={alb.itunesCollectionId} album={alb} />
-              ))}
+              {results.map((album) => <AlbumCard key={album.itunesCollectionId} album={album} />)}
             </div>
           )}
         </section>
       )}
 
-      {/* Archival Catalog Spotlight Showcase (when idle) */}
-      {query.trim().length === 0 && (
+      {/* Featured covers */}
+      {!hasQuery && (
         <section className="space-y-8 pt-6">
-          <div className="flex justify-between items-end border-b border-[var(--border-color)] pb-4">
+          <div className="flex justify-between items-end gap-4 border-b border-[var(--border-color)] pb-4">
             <div>
               <div className="flex items-center space-x-1.5 text-xs font-mono uppercase theme-warning mb-1">
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Featured Visual Languages</span>
               </div>
               <h2 className="text-2xl font-serif font-medium text-[var(--text-primary)]">
-                Study Artwork & Explore Similar Covers
+                Study Artwork &amp; Explore Similar Covers
               </h2>
             </div>
-            <button
-              onClick={() => router.push('/explore')}
-              className="text-xs font-mono flex items-center space-x-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-            >
-              <span>View cover archive</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <Link href="/explore" className="min-h-11 shrink-0 text-xs font-mono flex items-center space-x-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+              <span>View archive</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
           </div>
 
-          {spotlightError ? <div className="py-12 text-center rounded-xl border border-dashed border-[var(--border-color)]"><p className="text-sm text-[var(--text-muted)] mb-3">Featured covers could not be loaded.</p><button onClick={() => setSpotlightRetry(value => value + 1)} className="min-h-10 px-4 rounded-md bg-[var(--accent-soft)] text-xs">Try again</button></div> : seedSpotlight.length === 0 ? <div className="recommendation-grid">{Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-square rounded-xl bg-[var(--accent-soft)] animate-pulse" />)}</div> : <div className="recommendation-grid">{seedSpotlight.map((alb) => <AlbumCard key={alb.itunesCollectionId} album={alb} />)}</div>}
+          {spotlightError ? (
+            <div className="py-12 text-center rounded-xl border border-dashed border-[var(--border-color)]">
+              <p className="text-sm text-[var(--text-muted)] mb-3">Featured covers could not be loaded.</p>
+              <button type="button" onClick={() => setSpotlightRetry((value) => value + 1)} className="premium-button premium-button--secondary">Try again</button>
+            </div>
+          ) : spotlight.length === 0 ? (
+            <div className="recommendation-grid" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-square rounded-2xl bg-[var(--accent-soft)] animate-pulse" />)}
+            </div>
+          ) : (
+            <div className="recommendation-grid">
+              {spotlight.map((album) => <AlbumCard key={album.itunesCollectionId} album={album} />)}
+            </div>
+          )}
         </section>
       )}
 
+      {/* Recently viewed on this device */}
+      {!hasQuery && recentAlbums.length > 0 && (
+        <section className="space-y-6">
+          <div className="flex justify-between items-center gap-4 border-b border-[var(--border-color)] pb-3">
+            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Recently Viewed</h2>
+            <button type="button" onClick={() => clearRecentAlbums()} className="min-h-11 px-2 text-xs font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+              Clear
+            </button>
+          </div>
+          <div className="recommendation-grid">
+            {recentAlbums.slice(0, RECENT_SHOWN).map((album) => <AlbumCard key={album.itunesCollectionId} album={album} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

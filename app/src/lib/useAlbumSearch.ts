@@ -1,0 +1,65 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import type { AlbumSummary, SearchScope } from './types';
+
+export const SEARCH_SCOPES: ReadonlyArray<{ value: SearchScope; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'title', label: 'Album title' },
+  { value: 'artist', label: 'Artist' },
+];
+
+export const SEARCH_ERROR = 'Search is unavailable right now. Please try again.';
+const SEARCH_DELAY_MS = 250;
+
+interface SearchOutcome {
+  key: string;
+  results: AlbumSummary[];
+  failed: boolean;
+}
+
+interface AlbumSearchOptions {
+  query: string;
+  scope: SearchScope;
+  limit: number;
+  enabled?: boolean;
+}
+
+/**
+ * Debounced catalog search. The outcome remembers the query it answers, and
+ * "loading" means "no outcome for the current query yet", so results never
+ * show under another query and the spinner cannot get stuck.
+ */
+export function useAlbumSearch({ query, scope, limit, enabled = true }: AlbumSearchOptions) {
+  const trimmed = query.trim();
+  const key = enabled && trimmed ? JSON.stringify([trimmed, scope, limit]) : '';
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
+  const current = key && outcome?.key === key ? outcome : null;
+  const isLoading = Boolean(key) && !current;
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const controller = new AbortController();
+    const [wantedQuery, wantedScope, wantedLimit] = JSON.parse(key) as [string, SearchScope, number];
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: wantedQuery, scope: wantedScope, limit: String(wantedLimit) });
+        const response = await fetch(`/api/search?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Search failed: HTTP ${response.status}`);
+        const data = await response.json();
+        if (!controller.signal.aborted) setOutcome({ key, results: data.results || [], failed: false });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error('Search error:', error);
+        setOutcome({ key, results: [], failed: true });
+      }
+    }, SEARCH_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isLoading, key]);
+
+  const retry = useCallback(() => setOutcome(null), []);
+  return { results: current?.results ?? [], isLoading, error: current?.failed ? SEARCH_ERROR : null, retry };
+}
