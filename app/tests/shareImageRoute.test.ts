@@ -35,7 +35,7 @@ describe('palette share-image route', () => {
     }
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('image/png');
-    expect(coloredPixels).toBeGreaterThan(4_000);
+    expect(response.headers.get('content-type')).toContain('image/jpeg');
+    expect(coloredPixels).toBeGreaterThan(40_000);
   }, 15000);
 });

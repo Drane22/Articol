@@ -1,9 +1,8 @@
 import React from 'react';
+import { hexToOklch, oklchToHex } from '@/lib/colorUtils';
 import {
   buildPaletteArtModel,
-  colorWithAlpha,
   getPaletteArtStyleLabel,
-  mixHexColors,
   seededUnit,
   type PaletteArtColor,
   type PaletteArtInputColor,
@@ -20,358 +19,371 @@ interface PaletteArtCanvasProps {
   visualFeatures?: VisualFeatures | null;
 }
 
-interface Point { x: number; y: number }
+interface ArtProps { model: PaletteArtModel; id: string }
 
 const CANVAS_SIZE = 900;
 const CENTER = CANVAS_SIZE / 2;
+const TAU = Math.PI * 2;
+const GOLDEN_ANGLE = 137.50776;
 
 function round(value: number): number { return Math.round(value * 100) / 100; }
-function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(max, value)); }
 
-function pointsPath(points: Point[], close = true): string {
-  if (points.length === 0) return '';
-  return `M ${points.map((point) => `${round(point.x)} ${round(point.y)}`).join(' L ')}${close ? ' Z' : ''}`;
+/** Moves a color up or down in lightness while it keeps its hue. */
+function shade(hex: string, amount: number): string {
+  const [lightness, chroma, hue] = hexToOklch(hex);
+  const next = Math.max(0.06, Math.min(0.985, lightness + amount));
+  // Highlights lose chroma as real light does; shadows hold on to it.
+  return oklchToHex(next, amount > 0 ? chroma * (1 - amount * 0.8) : chroma, hue);
 }
 
-function smoothClosedPath(points: Point[]): string {
-  if (points.length < 3) return '';
-  const tension = 0.17;
-  let path = `M ${round(points[0].x)} ${round(points[0].y)}`;
-  for (let index = 0; index < points.length; index += 1) {
-    const previous = points[(index - 1 + points.length) % points.length];
-    const current = points[index];
-    const next = points[(index + 1) % points.length];
-    const afterNext = points[(index + 2) % points.length];
-    path += ` C ${round(current.x + (next.x - previous.x) * tension)} ${round(current.y + (next.y - previous.y) * tension)} ${round(next.x - (afterNext.x - current.x) * tension)} ${round(next.y - (afterNext.y - current.y) * tension)} ${round(next.x)} ${round(next.y)}`;
-  }
-  return `${path} Z`;
-}
+/** The least room a color gets, so a small accent still shows. */
+const MIN_SHARE = 0.06;
 
-function polarPoint(radius: number, angle: number, cx = CENTER, cy = CENTER): Point {
-  return { x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius };
-}
-
-function weightedColor(colors: PaletteArtColor[], slot: number, totalSlots: number): PaletteArtColor {
-  const target = (slot + 0.5) / totalSlots;
+/** The color at `position` (0-1) when each color takes its share of the cover. */
+function colorAt(colors: PaletteArtColor[], position: number): PaletteArtColor {
+  const total = colors.reduce((sum, color) => sum + Math.max(MIN_SHARE, color.normalizedWeight), 0);
   let cumulative = 0;
   for (const color of colors) {
-    cumulative += color.normalizedWeight;
-    if (target <= cumulative) return color;
+    cumulative += Math.max(MIN_SHARE, color.normalizedWeight) / total;
+    if (position < cumulative) return color;
   }
   return colors[colors.length - 1];
 }
 
-function materialId(system: string, seed: number, index: number): string {
-  return `${system}-${seed}-${index}`;
-}
-
-function MaterialDefinitions({ system, model }: { system: string; model: PaletteArtModel }) {
-  const { colors, traits, seed } = model;
-  const lightX = round(20 + traits.focalX * 28);
-  const lightY = round(12 + traits.focalY * 20);
+function Sphere({ id, color }: { id: string; color: string }) {
   return (
-    <defs>
-      {colors.map((color, index) => (
-        <React.Fragment key={`${system}-material-${index}`}>
-          <linearGradient id={`${materialId(system, seed, index)}-linear`} x1={`${lightX}%`} y1={`${lightY}%`} x2="82%" y2="90%">
-            <stop offset="0%" stopColor={mixHexColors(color.displayHex, '#ffffff', 0.5)} />
-            <stop offset="34%" stopColor={mixHexColors(color.displayHex, '#ffffff', 0.12)} />
-            <stop offset="72%" stopColor={color.displayHex} />
-            <stop offset="100%" stopColor={mixHexColors(color.displayHex, '#02040a', 0.54)} />
-          </linearGradient>
-          <radialGradient id={`${materialId(system, seed, index)}-sphere`} cx={`${lightX}%`} cy={`${lightY}%`} r="72%">
-            <stop offset="0%" stopColor={mixHexColors(color.displayHex, '#ffffff', 0.78)} />
-            <stop offset="28%" stopColor={mixHexColors(color.displayHex, '#ffffff', 0.24)} />
-            <stop offset="68%" stopColor={color.displayHex} />
-            <stop offset="100%" stopColor={mixHexColors(color.displayHex, '#010208', 0.76)} />
-          </radialGradient>
-        </React.Fragment>
-      ))}
-      <radialGradient id={`${system}-${seed}-atmosphere`} cx="50%" cy="48%" r="50%">
-        <stop offset="0%" stopColor={model.dominant.displayHex} stopOpacity="0.2" />
-        <stop offset="58%" stopColor={model.dominant.displayHex} stopOpacity="0.055" />
-        <stop offset="100%" stopColor={model.dominant.displayHex} stopOpacity="0" />
-      </radialGradient>
-    </defs>
+    <radialGradient id={id} cx="36%" cy="30%" r="74%">
+      <stop offset="0%" stopColor={shade(color, 0.24)} />
+      <stop offset="34%" stopColor={shade(color, 0.05)} />
+      <stop offset="72%" stopColor={shade(color, -0.17)} />
+      <stop offset="100%" stopColor={shade(color, -0.4)} />
+    </radialGradient>
   );
 }
 
-function Atmosphere({ system, model, radius = 390 }: { system: string; model: PaletteArtModel; radius?: number }) {
-  return <circle cx={CENTER} cy={CENTER} r={radius} fill={`url(#${system}-${model.seed}-atmosphere)`} aria-hidden="true" />;
-}
-
-function succulentLeafPath(cx: number, cy: number, angle: number, inner: number, reach: number, width: number, bend: number): string {
-  const rootLeft = polarPoint(inner, angle - width * 0.18, cx, cy);
-  const rootRight = polarPoint(inner, angle + width * 0.18, cx, cy);
-  const tip = polarPoint(reach, angle + bend * 0.08, cx, cy);
-  const leftShoulder = polarPoint(reach * 0.58, angle - width + bend, cx, cy);
-  const rightShoulder = polarPoint(reach * 0.58, angle + width + bend, cx, cy);
-  const leftTip = polarPoint(reach * 0.91, angle - width * 0.2, cx, cy);
-  const rightTip = polarPoint(reach * 0.91, angle + width * 0.2, cx, cy);
-  return `M ${round(rootLeft.x)} ${round(rootLeft.y)} C ${round(leftShoulder.x)} ${round(leftShoulder.y)} ${round(leftTip.x)} ${round(leftTip.y)} ${round(tip.x)} ${round(tip.y)} C ${round(rightTip.x)} ${round(rightTip.y)} ${round(rightShoulder.x)} ${round(rightShoulder.y)} ${round(rootRight.x)} ${round(rootRight.y)} Q ${round(cx)} ${round(cy)} ${round(rootLeft.x)} ${round(rootLeft.y)} Z`;
-}
-
-function SucculentSculpture({ model }: { model: PaletteArtModel }) {
-  const { colors, dominant, seed, traits } = model;
-  const baseRotation = seededUnit(seed, 2) * Math.PI * 2;
-  const cx = CENTER + (traits.focalX - 0.5) * 36;
-  const cy = CENTER + (traits.focalY - 0.5) * 28;
-  const layers = [
-    { count: 9, inner: 74, reach: 365, width: 0.34, rotation: 0 },
-    { count: 7, inner: 48, reach: 275, width: 0.40, rotation: 0.38 },
-    { count: 6, inner: 22, reach: 175, width: 0.46, rotation: 0.72 },
-  ];
-  const totalLeaves = layers.reduce((sum, layer) => sum + layer.count, 0);
-  let slot = 0;
+/** An echeveria seen from above: petals on the golden angle, accents at the heart. */
+function SucculentBloom({ model, id }: ArtProps) {
+  const { seed, traits } = model;
+  const colors = [...model.colors].sort((a, b) => a.normalizedWeight - b.normalizedWeight);
+  const count = 64 + Math.round(traits.complexity * 26);
+  const rotation = seededUnit(seed, 1) * 360;
+  const plump = 0.4 + Math.min(0.14, model.averageChroma * 0.9);
   return (
-    <g id="succulent-bloom" data-art-system="succulent-bloom" data-render-mode="material-2.5d">
-      <MaterialDefinitions system="succulent" model={model} />
-      <Atmosphere system="succulent" model={model} radius={415} />
-      <ellipse cx={round(cx + 16)} cy={round(cy + 295)} rx="300" ry="78" fill="#010207" fillOpacity="0.38" data-art-layer="ground-shadow" />
-      {layers.map((layer, layerIndex) => (
-        <g key={`succulent-tier-${layerIndex}`} data-depth-tier={layerIndex}>
-          {Array.from({ length: layer.count }, (_, index) => {
-            const color = weightedColor(colors, slot, totalLeaves);
-            const variation = seededUnit(seed, 30 + slot);
-            const angle = baseRotation + layer.rotation + (index / layer.count) * Math.PI * 2 + (variation - 0.5) * (1 - traits.symmetry) * 0.3;
-            const reach = layer.reach * (0.92 + color.salience * 0.12 + variation * 0.06);
-            const leafWidth = layer.width * (0.92 + color.chroma * 1.2 + color.normalizedWeight * 0.4);
-            const bend = (seededUnit(seed, 90 + slot) - 0.5) * 0.2;
-            const path = succulentLeafPath(cx, cy, angle, layer.inner, reach, leafWidth, bend);
-            const shadowPath = succulentLeafPath(cx + 8, cy + 12, angle, layer.inner, reach, leafWidth, bend);
-            const veinRoot = polarPoint(layer.inner + 12, angle, cx, cy);
-            const veinTip = polarPoint(reach * 0.8, angle + bend * 0.05, cx, cy);
-            const colorIndex = colors.indexOf(color);
-            slot += 1;
-            return (
-              <g key={`succulent-leaf-${layerIndex}-${index}`} data-art-layer="dimensional-leaf">
-                <path d={shadowPath} fill={mixHexColors(color.displayHex, '#010208', 0.82)} fillOpacity="0.58" />
-                <path d={path} fill={`url(#${materialId('succulent', seed, colorIndex)}-linear)`} stroke={mixHexColors(color.displayHex, '#ffffff', 0.38)} strokeOpacity="0.64" strokeWidth="2.2" strokeLinejoin="round" />
-                <path d={`M ${round(veinRoot.x)} ${round(veinRoot.y)} Q ${round((veinRoot.x + veinTip.x) / 2 + Math.sin(angle) * 13)} ${round((veinRoot.y + veinTip.y) / 2 - Math.cos(angle) * 13)} ${round(veinTip.x)} ${round(veinTip.y)}`} fill="none" stroke={mixHexColors(color.displayHex, '#ffffff', 0.72)} strokeOpacity="0.38" strokeWidth="3" strokeLinecap="round" />
-              </g>
-            );
-          })}
-        </g>
-      ))}
-      <circle cx={round(cx + 7)} cy={round(cy + 10)} r={round(36 + dominant.normalizedWeight * 20)} fill={mixHexColors(dominant.displayHex, '#010208', 0.68)} />
-      <circle cx={round(cx)} cy={round(cy)} r={round(33 + dominant.normalizedWeight * 18)} fill={`url(#${materialId('succulent', seed, 0)}-sphere)`} />
+    <g data-art-system="succulent-bloom">
+      <defs>
+        {colors.map((color) => (
+          <linearGradient key={color.index} id={`${id}-petal-${color.index}`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor={shade(color.displayHex, -0.42)} />
+            <stop offset="45%" stopColor={shade(color.displayHex, -0.13)} />
+            <stop offset="86%" stopColor={shade(color.displayHex, 0.02)} />
+            <stop offset="100%" stopColor={shade(color.displayHex, 0.14)} />
+          </linearGradient>
+        ))}
+      </defs>
+      {Array.from({ length: count }, (_, step) => {
+        const index = count - 1 - step;
+        const ratio = index / (count - 1);
+        const reach = Math.sqrt(ratio);
+        const jitter = seededUnit(seed, 20 + index) - 0.5;
+        const color = colorAt(colors, Math.max(0, Math.min(0.999, ratio + jitter * 0.12)));
+        const length = 56 + reach * 208 + jitter * 16;
+        const width = length * plump * (1.08 - reach * 0.12);
+        const distance = reach ** 1.25 * 148;
+        const angle = rotation + index * GOLDEN_ANGLE + jitter * (1 - traits.symmetry) * 9;
+        const right = `C ${round(width)} ${round(-length * 0.3)} ${round(width * 0.86)} ${round(-length * 0.82)} 0 ${round(-length)}`;
+        const petal = `M 0 0 ${right} C ${round(-width * 0.86)} ${round(-length * 0.82)} ${round(-width)} ${round(-length * 0.3)} 0 0 Z`;
+        return (
+          <g key={index} transform={`translate(${CENTER} ${CENTER}) rotate(${round(angle)}) translate(0 ${round(-distance)})`} data-art-layer="petal">
+            <path d={petal} fill="none" stroke="#04050a" strokeOpacity="0.16" strokeWidth="11" strokeLinejoin="round" />
+            <path d={petal} fill={`url(#${id}-petal-${color.index})`} stroke={shade(color.displayHex, 0.16)} strokeOpacity="0.5" strokeWidth="1.4" />
+            <path d={`M 0 0 ${right} Q ${round(width * 0.1)} ${round(-length * 0.5)} 0 0 Z`} fill="#04050a" fillOpacity="0.1" />
+          </g>
+        );
+      })}
     </g>
   );
 }
 
-interface GenomeFacet { depth: number; ribbon: number; index: number; path: string; shadowPath: string; color: PaletteArtColor }
+/** A double helix strung with beads; every bead is a slice of the cover. */
+function CoverGenome({ model, id }: ArtProps) {
+  const { colors, seed, traits } = model;
+  const count = 54;
+  const turns = 1.7 + traits.complexity * 0.9;
+  const amplitude = 138 + traits.depthRange * 42;
+  const lean = (seededUnit(seed, 3) > 0.5 ? 1 : -1) * 27;
+  const start = seededUnit(seed, 4) * TAU;
+  const strand = (index: number, side: number) => {
+    const progress = index / (count - 1);
+    const phase = start + progress * TAU * turns + side * Math.PI;
+    return {
+      x: CENTER + Math.sin(phase) * amplitude,
+      y: CENTER - 392 + progress * 784,
+      z: Math.cos(phase),
+      color: colorAt(colors, side ? 1 - progress - 0.001 : progress),
+    };
+  };
+  type Piece = { z: number; key: string; node: React.ReactNode };
+  const pieces: Piece[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const pair = [strand(index, 0), strand(index, 1)];
+    if (index % 3 === 1) {
+      const middle = { x: (pair[0].x + pair[1].x) / 2, y: pair[0].y };
+      pair.forEach((end, side) => pieces.push({
+        z: end.z * 0.5,
+        key: `rung-${index}-${side}`,
+        node: <path d={`M ${round(end.x)} ${round(end.y)} L ${round(middle.x)} ${round(middle.y)}`} fill="none" stroke={shade(end.color.displayHex, -0.12 + end.z * 0.1)} strokeWidth={round(6 + end.z * 2)} strokeLinecap="round" data-art-layer="rung" />,
+      }));
+    }
+    pair.forEach((bead, side) => {
+      const radius = 19 + bead.z * 6 + bead.color.salience * 3;
+      pieces.push({
+        z: bead.z,
+        key: `bead-${index}-${side}`,
+        node: (
+          <g data-art-layer={bead.z >= 0 ? 'front-bead' : 'rear-bead'}>
+            <circle cx={round(bead.x)} cy={round(bead.y)} r={round(radius + 1.8)} fill="#04050a" fillOpacity="0.34" />
+            <circle cx={round(bead.x)} cy={round(bead.y)} r={round(radius)} fill={`url(#${id}-bead-${bead.color.index})`} />
+            {bead.z < 0 && <circle cx={round(bead.x)} cy={round(bead.y)} r={round(radius)} fill="#04050a" fillOpacity={round(-bead.z * 0.46)} />}
+          </g>
+        ),
+      });
+    });
+  }
+  pieces.sort((a, b) => a.z - b.z);
+  return (
+    <g data-art-system="cover-genome">
+      <defs>{colors.map((color) => <Sphere key={color.index} id={`${id}-bead-${color.index}`} color={color.displayHex} />)}</defs>
+      <g transform={`rotate(${lean} ${CENTER} ${CENTER})`}>
+        {pieces.map((piece) => <React.Fragment key={piece.key}>{piece.node}</React.Fragment>)}
+      </g>
+    </g>
+  );
+}
 
-function GenomeSculpture({ model }: { model: PaletteArtModel }) {
-  const { colors, dominant, seed, traits } = model;
-  const segments = 18 + Math.round(traits.segmentation * 6);
-  const amplitude = 160 + traits.depthRange * 50;
-  const turns = 2.1 + traits.complexity * 1.15;
-  const top = 64;
-  const height = 760;
-  const lean = (traits.focalX - 0.5) * 60;
-  const facets: GenomeFacet[] = [];
-  for (let ribbon = 0; ribbon < 2; ribbon += 1) {
-    for (let index = 0; index < segments; index += 1) {
-      const t0 = index / segments;
-      const t1 = (index + 1) / segments;
-      const phase0 = t0 * Math.PI * 2 * turns + ribbon * Math.PI;
-      const phase1 = t1 * Math.PI * 2 * turns + ribbon * Math.PI;
-      const x0 = CENTER + Math.sin(phase0) * amplitude * (0.78 + t0 * 0.18) + lean * (t0 - 0.5);
-      const x1 = CENTER + Math.sin(phase1) * amplitude * (0.78 + t1 * 0.18) + lean * (t1 - 0.5);
-      const y0 = top + t0 * height;
-      const y1 = top + t1 * height;
-      const width0 = 48 + Math.max(0, Math.cos(phase0)) * 36 + traits.materialRichness * 18;
-      const width1 = 48 + Math.max(0, Math.cos(phase1)) * 36 + traits.materialRichness * 18;
-      const color = weightedColor(colors, index + ribbon * segments, segments * 2);
-      const path = pointsPath([{ x: x0 - width0 / 2, y: y0 }, { x: x0 + width0 / 2, y: y0 }, { x: x1 + width1 / 2, y: y1 + 2 }, { x: x1 - width1 / 2, y: y1 + 2 }]);
-      const shadowPath = pointsPath([{ x: x0 - width0 / 2 + 9, y: y0 + 12 }, { x: x0 + width0 / 2 + 9, y: y0 + 12 }, { x: x1 + width1 / 2 + 9, y: y1 + 14 }, { x: x1 - width1 / 2 + 9, y: y1 + 14 }]);
-      facets.push({ depth: (Math.cos(phase0) + Math.cos(phase1)) / 2, ribbon, index, path, shadowPath, color });
+/** A two-over-two twill. Coverage sets how many threads each color gets. */
+function ChordLoom({ model, id }: ArtProps) {
+  const { colors, seed, traits } = model;
+  const threads = 20 + Math.round(traits.segmentation * 3) * 4;
+  const left = 90;
+  const extent = 720;
+  const cell = extent / threads;
+  const repeats = seededUnit(seed, 5) > 0.5 ? 2 : 1;
+  // A mirrored sett, as in a tartan, so the cloth has a center.
+  const sett = (thread: number) => {
+    const position = ((thread + 0.5) / threads) * repeats % 1;
+    return colorAt(colors, Math.min(0.999, Math.abs(position * 2 - 1)));
+  };
+  const gap = Math.max(1, cell * 0.05);
+  const floats: React.ReactNode[] = [];
+  for (let line = 0; line < threads; line += 1) {
+    for (let step = -1; step < threads; step += 1) {
+      const phase = (((step + line) % 4) + 4) % 4;
+      if (phase === 0) {
+        const color = sett(line);
+        const from = Math.max(0, step);
+        const span = Math.min(threads, step + 2) - from;
+        const box = { x: round(left + from * cell + gap), y: round(left + line * cell + gap), width: round(span * cell - gap * 2), height: round(cell - gap * 2), rx: round(cell * 0.3) };
+        floats.push(<g key={`weft-${line}-${step}`} data-art-layer="weft"><rect {...box} fill={`url(#${id}-weft-${color.index})`} /><rect {...box} fill={`url(#${id}-dip-x)`} /></g>);
+      }
+      // The warp fills the cells the weft leaves open.
+      if (phase === 2) {
+        const color = sett(line);
+        const from = Math.max(0, step);
+        const span = Math.min(threads, step + 2) - from;
+        const box = { x: round(left + line * cell + gap), y: round(left + from * cell + gap), width: round(cell - gap * 2), height: round(span * cell - gap * 2), rx: round(cell * 0.3) };
+        floats.push(<g key={`warp-${line}-${step}`} data-art-layer="warp"><rect {...box} fill={`url(#${id}-warp-${color.index})`} /><rect {...box} fill={`url(#${id}-dip-y)`} /></g>);
+      }
     }
   }
-  facets.sort((a, b) => a.depth - b.depth);
-  const coreWidth = 96 + traits.coverageConcentration * 50;
-  return (
-    <g id="cover-genome" data-art-system="cover-genome" data-render-mode="material-2.5d">
-      <MaterialDefinitions system="genome" model={model} />
-      <Atmosphere system="genome" model={model} radius={415} />
-      <ellipse cx={round(CENTER + lean * 0.46)} cy="828" rx={round(180 + traits.depthRange * 40)} ry="50" fill="#010207" fillOpacity="0.46" data-art-layer="ground-shadow" />
-      <path d={pointsPath([{ x: CENTER - coreWidth / 2, y: 72 }, { x: CENTER + coreWidth / 2, y: 72 }, { x: CENTER + coreWidth * 0.72 + lean / 2, y: 815 }, { x: CENTER - coreWidth * 0.72 + lean / 2, y: 815 }])} fill={`url(#${materialId('genome', seed, 0)}-linear)`} fillOpacity="0.28" stroke={colorWithAlpha(dominant.displayHex, 0.56)} strokeWidth="3" data-art-layer="translucent-core" />
-      {facets.map((facet) => {
-        const colorIndex = colors.indexOf(facet.color);
-        return (
-          <g key={`genome-facet-${facet.ribbon}-${facet.index}`} data-art-layer={facet.depth >= 0 ? 'front-ribbon-facet' : 'rear-ribbon-facet'}>
-            <path d={facet.shadowPath} fill={mixHexColors(facet.color.displayHex, '#010208', 0.82)} fillOpacity={facet.depth >= 0 ? 0.48 : 0.26} />
-            <path d={facet.path} fill={`url(#${materialId('genome', seed, colorIndex)}-linear)`} fillOpacity={facet.depth >= 0 ? 0.98 : 0.58} stroke={mixHexColors(facet.color.displayHex, '#ffffff', 0.42)} strokeOpacity={facet.depth >= 0 ? 0.66 : 0.28} strokeWidth="1.8" />
-          </g>
-        );
-      })}
-      {Array.from({ length: 7 }, (_, index) => {
-        const progress = (index + 0.5) / 7;
-        const phase = progress * Math.PI * 2 * turns;
-        const x = CENTER + Math.sin(phase) * amplitude * (0.78 + progress * 0.18) + lean * (progress - 0.5);
-        const y = top + progress * height;
-        const color = colors[index % colors.length];
-        const colorIndex = colors.indexOf(color);
-        const radius = 13 + color.salience * 15;
-        return (
-          <g key={`genome-mutation-${index}`} data-art-layer="raised-mutation">
-            <ellipse cx={round(x + 8)} cy={round(y + 11)} rx={round(radius * 1.18)} ry={round(radius * 0.62)} fill="#010207" fillOpacity="0.48" />
-            <circle cx={round(x)} cy={round(y)} r={round(radius)} fill={`url(#${materialId('genome', seed, colorIndex)}-sphere)`} stroke={mixHexColors(color.displayHex, '#ffffff', 0.58)} strokeWidth="2" />
-          </g>
-        );
-      })}
-    </g>
+  const dip = (
+    <>
+      <stop offset="0%" stopColor="#04050a" stopOpacity="0.5" />
+      <stop offset="28%" stopColor="#04050a" stopOpacity="0" />
+      <stop offset="72%" stopColor="#04050a" stopOpacity="0" />
+      <stop offset="100%" stopColor="#04050a" stopOpacity="0.5" />
+    </>
   );
-}
-
-function planePoint(u: number, v: number, traits: PaletteArtModel['traits'], z = 0): Point {
-  const left = 80 + v * 48;
-  const right = 820 - v * 28;
-  const fold = Math.sin(u * Math.PI * 2) * traits.complexity * 22 * Math.sin(v * Math.PI);
-  return { x: left + (right - left) * u, y: 90 + 720 * v + fold - z };
-}
-
-function bandQuad(u0: number, u1: number, v0: number, v1: number, traits: PaletteArtModel['traits'], z = 0): Point[] {
-  return [planePoint(u0, v0, traits, z), planePoint(u1, v0, traits, z), planePoint(u1, v1, traits, z), planePoint(u0, v1, traits, z)];
-}
-
-function TextileLoom({ model }: { model: PaletteArtModel }) {
-  const { colors, dominant, seed, traits } = model;
-  const horizontalCount = 5 + Math.round(traits.segmentation * 3);
-  const verticalCount = 4 + Math.round(traits.complexity * 3);
-  const hStep = 1 / (horizontalCount + 1);
-  const vStep = 1 / (verticalCount + 1);
-  const plane = bandQuad(0, 1, 0, 1, traits);
   return (
-    <g id="chord-loom" data-art-system="chord-loom" data-render-mode="material-2.5d">
-      <MaterialDefinitions system="loom" model={model} />
-      <Atmosphere system="loom" model={model} radius={420} />
-      <path d={pointsPath(plane.map((point) => ({ x: point.x + 14, y: point.y + 28 })))} fill="#010207" fillOpacity="0.48" data-art-layer="ground-shadow" />
-      <path d={pointsPath([plane[3], plane[2], { x: plane[2].x + 2, y: plane[2].y + 26 }, { x: plane[3].x + 2, y: plane[3].y + 26 }])} fill={mixHexColors(dominant.displayHex, '#010208', 0.8)} fillOpacity="0.88" data-art-layer="textile-edge" />
-      <path d={pointsPath(plane)} fill={mixHexColors(dominant.displayHex, '#05070d', 0.72)} fillOpacity="0.82" stroke={colorWithAlpha(dominant.displayHex, 0.42)} strokeWidth="2" data-art-layer="textile-plane" />
-      {Array.from({ length: verticalCount }, (_, index) => {
-        const color = weightedColor(colors, index, verticalCount);
-        const width = clamp(vStep * (0.42 + Math.sqrt(color.normalizedWeight) * 0.7), 0.055, 0.15);
-        const u = (index + 1) * vStep;
-        const quad = bandQuad(u - width / 2, u + width / 2, 0.025, 0.975, traits, 7);
-        const colorIndex = colors.indexOf(color);
-        return <g key={`loom-warp-${index}`} data-art-layer="rear-warp-band"><path d={pointsPath(quad.map((point) => ({ x: point.x + 7, y: point.y + 11 })))} fill="#010207" fillOpacity="0.4" /><path d={pointsPath(quad)} fill={`url(#${materialId('loom', seed, colorIndex)}-linear)`} fillOpacity="0.78" /></g>;
-      })}
-      {Array.from({ length: horizontalCount }, (_, row) => {
-        const color = weightedColor(colors, row, horizontalCount);
-        const thickness = clamp(hStep * (0.46 + Math.sqrt(color.normalizedWeight) * 0.72), 0.045, 0.14);
-        const v = (row + 1) * hStep;
-        const quad = bandQuad(0.025, 0.975, v - thickness / 2, v + thickness / 2, traits, row % 2 === 0 ? 15 : 10);
-        const colorIndex = colors.indexOf(color);
-        return <g key={`loom-weft-${row}`} data-art-layer="foreground-weft-band"><path d={pointsPath(quad.map((point) => ({ x: point.x + 8, y: point.y + 13 })))} fill="#010207" fillOpacity="0.5" /><path d={pointsPath(quad)} fill={`url(#${materialId('loom', seed, colorIndex)}-linear)`} stroke={mixHexColors(color.displayHex, '#ffffff', 0.34)} strokeOpacity="0.35" strokeWidth="1.5" /></g>;
-      })}
-      {Array.from({ length: horizontalCount }, (_, row) => Array.from({ length: verticalCount }, (__, column) => {
-        if ((row + column) % 2 === 0) return null;
-        const color = weightedColor(colors, column, verticalCount);
-        const u = (column + 1) * vStep;
-        const v = (row + 1) * hStep;
-        const width = clamp(vStep * (0.42 + Math.sqrt(color.normalizedWeight) * 0.7), 0.055, 0.15);
-        const patch = bandQuad(u - width / 2, u + width / 2, v - hStep * 0.42, v + hStep * 0.42, traits, 23);
-        const colorIndex = colors.indexOf(color);
-        return <g key={`loom-crossing-${row}-${column}`} data-art-layer="over-under-crossing"><path d={pointsPath(patch.map((point) => ({ x: point.x + 6, y: point.y + 10 })))} fill="#010207" fillOpacity="0.54" /><path d={pointsPath(patch)} fill={`url(#${materialId('loom', seed, colorIndex)}-linear)`} /></g>;
+    <g data-art-system="chord-loom">
+      <defs>
+        {colors.map((color) => {
+          const stops = (lift: number) => (
+            <>
+              <stop offset="0%" stopColor={shade(color.displayHex, -0.16 + lift)} />
+              <stop offset="38%" stopColor={shade(color.displayHex, 0.05 + lift)} />
+              <stop offset="100%" stopColor={shade(color.displayHex, -0.26 + lift)} />
+            </>
+          );
+          return (
+            <React.Fragment key={color.index}>
+              <linearGradient id={`${id}-weft-${color.index}`} x1="0" y1="0" x2="0" y2="1">{stops(0)}</linearGradient>
+              <linearGradient id={`${id}-warp-${color.index}`} x1="0" y1="0" x2="1" y2="0">{stops(-0.07)}</linearGradient>
+            </React.Fragment>
+          );
+        })}
+        <linearGradient id={`${id}-dip-x`} x1="0" y1="0" x2="1" y2="0">{dip}</linearGradient>
+        <linearGradient id={`${id}-dip-y`} x1="0" y1="0" x2="0" y2="1">{dip}</linearGradient>
+      </defs>
+      {[0, 1].map((edge) => Array.from({ length: threads * 2 }, (_, index) => {
+        const color = sett(Math.floor(index / 2));
+        const x = left + (index + 0.5) * (cell / 2);
+        const y = edge ? left + extent : left;
+        const direction = edge ? 1 : -1;
+        const length = 30 + seededUnit(seed, 60 + index + edge * 200) * 14;
+        const drift = (seededUnit(seed, 500 + index + edge * 200) - 0.5) * 9;
+        return <path key={`fringe-${edge}-${index}`} d={`M ${round(x)} ${round(y - direction * 6)} Q ${round(x)} ${round(y + direction * length * 0.6)} ${round(x + drift)} ${round(y + direction * length)}`} fill="none" stroke={shade(color.displayHex, -0.1)} strokeWidth={round(cell * 0.13)} strokeLinecap="round" data-art-layer="fringe" />;
       }))}
+      <rect x={left} y={left} width={extent} height={extent} fill="#04050a" fillOpacity="0.72" />
+      {floats}
     </g>
   );
 }
 
-function terrainPoints(model: PaletteArtModel, progress: number, count: number): Point[] {
-  const { traits, seed } = model;
-  const centerX = CENTER + (traits.focalX - 0.5) * 70;
-  const centerY = CENTER + (traits.focalY - 0.5) * 50 - progress * 60;
-  const baseRx = 365 - progress * 230;
-  const baseRy = 265 - progress * 155;
-  return Array.from({ length: count }, (_, index) => {
-    const angle = (index / count) * Math.PI * 2;
-    const phase = seededUnit(seed, 500 + Math.round(progress * 203)) * Math.PI * 2;
-    const wave = Math.sin(angle * (3 + Math.round(traits.complexity * 3)) + phase) * (0.055 + traits.complexity * 0.075);
-    const radius = 1 + wave + Math.sin(angle * 2 - phase * 0.4) * 0.045;
-    return { x: centerX + Math.cos(angle) * baseRx * radius, y: centerY + Math.sin(angle) * baseRy * radius };
-  });
-}
-
-function TopographicRelief({ model }: { model: PaletteArtModel }) {
-  const { colors, dominant, seed, traits } = model;
-  const levels = 5 + Math.round(traits.segmentation * 4);
-  const pointCount = 12 + Math.round(traits.complexity * 6);
-  const extrusion = 20 + traits.depthRange * 28;
-  return (
-    <g id="cover-pulse" data-art-system="cover-pulse" data-render-mode="material-2.5d">
-      <MaterialDefinitions system="terrain" model={model} />
-      <Atmosphere system="terrain" model={model} radius={420} />
-      <ellipse cx={round(CENTER + 22)} cy="725" rx="360" ry="92" fill="#010207" fillOpacity="0.5" data-art-layer="ground-shadow" />
-      {Array.from({ length: levels }, (_, level) => {
-        const progress = level / Math.max(1, levels - 1);
-        const color = weightedColor(colors, levels - level - 1, levels);
-        const points = terrainPoints(model, progress, pointCount);
-        const sideDepth = extrusion * (0.74 + progress * 0.34);
-        const side = points.map((point) => ({ x: point.x + sideDepth * 0.34, y: point.y + sideDepth }));
-        const colorIndex = colors.indexOf(color);
-        return <g key={`terrain-level-${level}`} data-art-layer="extruded-terrain-plate" data-depth-level={level}><path d={smoothClosedPath(side)} fill={mixHexColors(color.displayHex, '#010208', 0.68)} fillOpacity="0.98" /><path d={smoothClosedPath(points)} fill={`url(#${materialId('terrain', seed, colorIndex)}-linear)`} stroke={mixHexColors(color.displayHex, '#ffffff', 0.36)} strokeOpacity="0.5" strokeWidth="2" /></g>;
-      })}
-      <ellipse cx={round(CENTER + (traits.focalX - 0.5) * 80 + 12)} cy={round(CENTER + (traits.focalY - 0.5) * 48 - 56)} rx={round(38 + traits.negativeSpace * 38)} ry={round(22 + traits.negativeSpace * 24)} fill={mixHexColors(dominant.displayHex, '#010208', 0.82)} fillOpacity="0.9" stroke={mixHexColors(dominant.displayHex, '#ffffff', 0.42)} strokeOpacity="0.42" strokeWidth="3" data-art-layer="relief-basin" />
-    </g>
-  );
-}
-
-function orbitBackPath(cx: number, cy: number, rx: number, ry: number): string { return `M ${round(cx - rx)} ${round(cy)} A ${round(rx)} ${round(ry)} 0 0 1 ${round(cx + rx)} ${round(cy)}`; }
-function orbitFrontPath(cx: number, cy: number, rx: number, ry: number): string { return `M ${round(cx + rx)} ${round(cy)} A ${round(rx)} ${round(ry)} 0 0 1 ${round(cx - rx)} ${round(cy)}`; }
-
-interface Planet { color: PaletteArtColor; colorIndex: number; cx: number; cy: number; radius: number; rx: number; ry: number; front: boolean }
-
-function SolarAtlas({ model }: { model: PaletteArtModel }) {
+/** Stacked ridgelines: contrast sets their height, detail their restlessness. */
+function CoverPulse({ model, id }: ArtProps) {
   const { colors, seed, traits } = model;
-  const sun = colors.reduce((best, color) => color.normalizedWeight * 0.72 + color.chroma * 1.5 > best.normalizedWeight * 0.72 + best.chroma * 1.5 ? color : best, colors[0]);
-  const planets = colors.filter((color) => color !== sun);
-  const sunX = CENTER + (traits.focalX - 0.5) * 40;
-  const sunY = CENTER + (traits.focalY - 0.5) * 30;
-  const tilt = clamp(0.36 + traits.cameraTilt * 0.22, 0.38, 0.58);
-  const planetsCount = Math.max(1, planets.length);
-  const maxOrbit = 310 - traits.negativeSpace * 25;
-  const minOrbit = 160;
-  const bodies: Planet[] = planets.map((color, index) => {
-    const orbitRatio = planetsCount === 1 ? 0.5 : index / (planetsCount - 1);
-    const orbit = minOrbit + orbitRatio * (maxOrbit - minOrbit) + color.lightness * 20;
-    const rx = orbit;
-    const ry = orbit * tilt * clamp(0.88 + color.chroma * 0.8, 0.9, 1.12);
-    const angle = (color.hue * Math.PI) / 180 + seededUnit(seed, 700 + index) * 1.2 + index * 0.56;
-    const radius = 18 + Math.sqrt(color.normalizedWeight) * 44;
-    return { color, colorIndex: colors.indexOf(color), cx: sunX + Math.cos(angle) * rx, cy: sunY + Math.sin(angle) * ry, radius, rx, ry, front: Math.sin(angle) >= 0 };
-  });
-  const sunIndex = colors.indexOf(sun);
-  const sunRadius = 88 + Math.sqrt(sun.normalizedWeight) * 58;
-  const starCount = 18 + Math.round(traits.complexity * 26);
+  const lines = 34;
+  const top = 212;
+  const spacing = (800 - top) / (lines - 1);
+  const peak = 0.36 + traits.focalX * 0.28;
+  const height = 88 + traits.contrast * 88;
+  const waves = Array.from({ length: 5 }, (_, index) => ({
+    frequency: 5 + index * (5 + traits.complexity * 6),
+    drift: 0.12 + seededUnit(seed, 40 + index) * 0.3,
+    phase: seededUnit(seed, 50 + index) * TAU,
+    gain: 1 / (1 + index * 0.75),
+  }));
+  const gainTotal = waves.reduce((sum, wave) => sum + wave.gain, 0);
+  const left = 78;
+  const width = 744;
+  const samples = 124;
   return (
-    <g id="record-atlas" data-art-system="record-atlas" data-render-mode="material-2.5d">
-      <MaterialDefinitions system="solar" model={model} />
-      <Atmosphere system="solar" model={model} radius={420} />
-      <defs><radialGradient id={`solar-corona-${seed}`} cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor={sun.displayHex} stopOpacity="0.52" /><stop offset="52%" stopColor={sun.displayHex} stopOpacity="0.18" /><stop offset="100%" stopColor={sun.displayHex} stopOpacity="0" /></radialGradient></defs>
-      {Array.from({ length: starCount }, (_, index) => <circle key={`atlas-dust-${index}`} cx={round(36 + seededUnit(seed, 760 + index * 2) * 828)} cy={round(40 + seededUnit(seed, 761 + index * 2) * 820)} r={round(1.4 + seededUnit(seed, 840 + index) * 3.5)} fill={colors[index % colors.length].displayHex} fillOpacity={round(0.18 + seededUnit(seed, 900 + index) * 0.36)} data-art-layer="stellar-dust" />)}
-      {bodies.map((body, index) => <path key={`orbit-back-${index}`} d={orbitBackPath(sunX, sunY, body.rx, body.ry)} fill="none" stroke={mixHexColors(body.color.displayHex, '#ffffff', 0.22)} strokeOpacity="0.34" strokeWidth={round(2.5 + body.color.normalizedWeight * 5)} data-art-layer="rear-orbit" />)}
-      {bodies.filter((body) => !body.front).map((body, index) => <g key={`rear-planet-${index}`} data-art-layer="rear-planet"><ellipse cx={round(body.cx + body.radius * 0.28)} cy={round(body.cy + body.radius * 0.7)} rx={round(body.radius * 0.86)} ry={round(body.radius * 0.28)} fill="#010207" fillOpacity="0.42" /><circle cx={round(body.cx)} cy={round(body.cy)} r={round(body.radius)} fill={`url(#${materialId('solar', seed, body.colorIndex)}-sphere)`} /></g>)}
-      <circle cx={round(sunX)} cy={round(sunY)} r={round(sunRadius * 1.8)} fill={`url(#solar-corona-${seed})`} data-art-layer="solar-corona" />
-      <ellipse cx={round(sunX + 16)} cy={round(sunY + sunRadius * 0.72)} rx={round(sunRadius * 0.82)} ry={round(sunRadius * 0.28)} fill="#010207" fillOpacity="0.42" />
-      <circle cx={round(sunX)} cy={round(sunY)} r={round(sunRadius)} fill={`url(#${materialId('solar', seed, sunIndex)}-sphere)`} stroke={mixHexColors(sun.displayHex, '#ffffff', 0.34)} strokeOpacity="0.52" strokeWidth="3" data-art-layer="volumetric-sun" />
-      {bodies.map((body, index) => <path key={`orbit-front-${index}`} d={orbitFrontPath(sunX, sunY, body.rx, body.ry)} fill="none" stroke={mixHexColors(body.color.displayHex, '#ffffff', 0.34)} strokeOpacity="0.62" strokeWidth={round(3 + body.color.normalizedWeight * 6)} data-art-layer="front-orbit" />)}
-      {bodies.filter((body) => body.front).map((body, index) => <g key={`front-planet-${index}`} data-art-layer="front-planet"><ellipse cx={round(body.cx + body.radius * 0.3)} cy={round(body.cy + body.radius * 0.78)} rx={round(body.radius * 0.92)} ry={round(body.radius * 0.3)} fill="#010207" fillOpacity="0.48" /><circle cx={round(body.cx)} cy={round(body.cy)} r={round(body.radius)} fill={`url(#${materialId('solar', seed, body.colorIndex)}-sphere)`} stroke={mixHexColors(body.color.displayHex, '#ffffff', 0.48)} strokeOpacity="0.58" strokeWidth="2" />{body.color.salience > 0.68 && <ellipse cx={round(body.cx)} cy={round(body.cy)} rx={round(body.radius * 1.45)} ry={round(body.radius * 0.38)} fill="none" stroke={mixHexColors(body.color.displayHex, '#ffffff', 0.62)} strokeOpacity="0.72" strokeWidth={round(3.5 + body.radius * 0.04)} transform={`rotate(-12 ${round(body.cx)} ${round(body.cy)})`} data-art-layer="planet-ring" />}</g>)}
+    <g data-art-system="cover-pulse">
+      <defs>
+        {colors.map((color) => (
+          <linearGradient key={color.index} id={`${id}-ridge-${color.index}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={shade(color.displayHex, 0.04)} />
+            <stop offset="42%" stopColor={shade(color.displayHex, -0.2)} />
+            <stop offset="100%" stopColor={shade(color.displayHex, -0.44)} />
+          </linearGradient>
+        ))}
+      </defs>
+      {Array.from({ length: lines }, (_, line) => {
+        const progress = line / (lines - 1);
+        const color = colorAt(colors, Math.min(0.999, progress));
+        const base = top + line * spacing;
+        const swell = height * (0.55 + 0.45 * Math.sin(progress * Math.PI)) * (0.8 + seededUnit(seed, 80 + line) * 0.4);
+        const center = peak + Math.sin(progress * 5 + waves[0].phase) * 0.05;
+        const points = Array.from({ length: samples + 1 }, (_unused, sample) => {
+          const t = sample / samples;
+          const envelope = Math.exp(-(((t - center) / 0.2) ** 2));
+          const noise = waves.reduce((sum, wave) => sum + Math.sin(t * wave.frequency * 2.4 + line * wave.drift * 2 + wave.phase) * wave.gain, 0) / gainTotal;
+          const lift = envelope * (0.55 + noise * 0.75) + 0.022 * (noise + 1);
+          return `${round(left + t * width)} ${round(base - Math.max(0, lift) * swell)}`;
+        });
+        const ridge = `M ${points.join(' L ')}`;
+        const floor = round(Math.min(836, base + spacing * 2.2));
+        return (
+          <g key={line} data-art-layer="ridge">
+            <path d={`${ridge} L ${left + width} ${floor} L ${left} ${floor} Z`} fill={`url(#${id}-ridge-${color.index})`} />
+            <path d={ridge} fill="none" stroke={shade(color.displayHex, 0.16)} strokeWidth="2.2" strokeLinejoin="round" />
+          </g>
+        );
+      })}
     </g>
   );
 }
 
-export function PaletteArtCanvas({ colors, artStyle, seed, size = CANVAS_SIZE, visualFeatures }: PaletteArtCanvasProps) {
-  const model = buildPaletteArtModel(colors, seed, artStyle, visualFeatures);
-  const label = getPaletteArtStyleLabel(artStyle);
+function arc(rx: number, ry: number, front: boolean): string {
+  const from = front ? CENTER + rx : CENTER - rx;
+  const to = front ? CENTER - rx : CENTER + rx;
+  return `M ${round(from)} ${CENTER} A ${round(rx)} ${round(ry)} 0 0 1 ${round(to)} ${CENTER}`;
+}
+
+/** A planet whose rings are cut like a record; coverage sets each band's width. */
+function RecordAtlas({ model, id }: ArtProps) {
+  const { colors, seed, traits } = model;
+  const planet = [...colors].sort((a, b) => (b.chroma + b.normalizedWeight * 0.12) - (a.chroma + a.normalizedWeight * 0.12))[0];
+  const radius = 158;
+  const inner = 212;
+  const outer = 408;
+  const grooves = 58;
+  const pitch = (outer - inner) / grooves;
+  const tilt = 0.24 + traits.cameraTilt * 0.14;
+  const lean = -14 - seededUnit(seed, 6) * 12;
+  const rings = Array.from({ length: grooves }, (_, index) => {
+    const position = index / grooves;
+    const color = colorAt(colors, position);
+    const isGap = index > 0 && colorAt(colors, (index - 1) / grooves) !== color;
+    const grain = seededUnit(seed, 100 + index);
+    return { rx: inner + index * pitch, color: shade(color.displayHex, (grain - 0.62) * 0.24), opacity: isGap ? 0.08 : round(0.72 + grain * 0.28) };
+  });
+  const half = (front: boolean) => rings.map((ring, index) => (
+    <path key={index} d={arc(ring.rx, ring.rx * tilt, front)} fill="none" stroke={ring.color} strokeOpacity={ring.opacity} strokeWidth={round(pitch * 0.86)} data-art-layer={front ? 'front-ring' : 'rear-ring'} />
+  ));
+  const moons = colors.filter((color) => color !== planet).slice(0, 4);
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`${label}, generated from ${model.colors.length} album colors`}>
-      {artStyle === 'chromatic-bloom' && <SucculentSculpture model={model} />}
-      {artStyle === 'palette-dna' && <GenomeSculpture model={model} />}
-      {artStyle === 'chord-map' && <TextileLoom model={model} />}
-      {artStyle === 'spectrum-code' && <TopographicRelief model={model} />}
-      {artStyle === 'orbital-weave' && <SolarAtlas model={model} />}
+    <g data-art-system="record-atlas">
+      <defs>
+        {colors.map((color) => <Sphere key={color.index} id={`${id}-body-${color.index}`} color={color.displayHex} />)}
+        <clipPath id={`${id}-disc`}><circle cx={CENTER} cy={CENTER} r={radius} /></clipPath>
+        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
+          <stop offset="30%" stopColor={planet.displayHex} stopOpacity="0.3" />
+          <stop offset="100%" stopColor={planet.displayHex} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${id}-night`} cx="32%" cy="26%" r="84%">
+          <stop offset="46%" stopColor="#04050a" stopOpacity="0" />
+          <stop offset="100%" stopColor="#04050a" stopOpacity="0.74" />
+        </radialGradient>
+      </defs>
+      {Array.from({ length: 46 }, (_, index) => (
+        <circle key={index} cx={round(30 + seededUnit(seed, 760 + index * 2) * 840)} cy={round(30 + seededUnit(seed, 761 + index * 2) * 840)} r={round(0.8 + seededUnit(seed, 900 + index) ** 3 * 2.4)} fill={shade(colors[index % colors.length].displayHex, 0.14)} fillOpacity={round(0.25 + seededUnit(seed, 960 + index) * 0.5)} data-art-layer="star" />
+      ))}
+      <circle cx={CENTER} cy={CENTER} r="330" fill={`url(#${id}-glow)`} />
+      <g transform={`rotate(${round(lean)} ${CENTER} ${CENTER})`}>
+        {half(false)}
+        <circle cx={CENTER} cy={CENTER} r={radius} fill={`url(#${id}-body-${planet.index})`} data-art-layer="planet" />
+        <g clipPath={`url(#${id}-disc)`}>
+          {Array.from({ length: 9 }, (_, index) => {
+            const color = colorAt(colors, seededUnit(seed, 300 + index));
+            const y = CENTER - radius + ((index + 0.5) / 9) * radius * 2;
+            return <path key={index} d={`M ${CENTER - radius} ${round(y)} Q ${CENTER} ${round(y + 38)} ${CENTER + radius} ${round(y)}`} fill="none" stroke={color.displayHex} strokeOpacity={round(0.1 + seededUnit(seed, 320 + index) * 0.22)} strokeWidth={round(8 + seededUnit(seed, 340 + index) * 20)} />;
+          })}
+          <path d={arc(inner + 34, (inner + 34) * tilt * 1.35, true)} fill="none" stroke="#04050a" strokeOpacity="0.24" strokeWidth="44" />
+          <circle cx={CENTER} cy={CENTER} r={radius} fill={`url(#${id}-night)`} />
+        </g>
+        {half(true)}
+      </g>
+      {moons.map((moon, index) => {
+        const angle = seededUnit(seed, 400) * TAU + index * (TAU / moons.length) + seededUnit(seed, 410 + index) * 0.6;
+        // Moons keep to the open sky above and below the tilted rings.
+        const x = CENTER + Math.cos(angle) * 250;
+        const y = CENTER + (Math.sin(angle) >= 0 ? 1 : -1) * (262 + Math.abs(Math.sin(angle)) * 80);
+        return <circle key={moon.index} cx={round(x)} cy={round(y)} r={round(11 + Math.sqrt(moon.normalizedWeight) * 34)} fill={`url(#${id}-body-${moon.index})`} data-art-layer="moon" />;
+      })}
+    </g>
+  );
+}
+
+const ART: Record<PaletteArtStyle, (props: ArtProps) => React.ReactElement> = {
+  'chromatic-bloom': SucculentBloom,
+  'palette-dna': CoverGenome,
+  'chord-map': ChordLoom,
+  'spectrum-code': CoverPulse,
+  'orbital-weave': RecordAtlas,
+};
+
+/** Palette art as a transparent SVG. The card behind it supplies the ground. */
+export const PaletteArtCanvas = React.memo(function PaletteArtCanvas({ colors, artStyle, seed, size = CANVAS_SIZE, visualFeatures }: PaletteArtCanvasProps) {
+  return <PaletteArtSvg colors={colors} artStyle={artStyle} seed={seed} size={size} visualFeatures={visualFeatures} />;
+});
+
+export function PaletteArtSvg({ colors, artStyle, seed, size = CANVAS_SIZE, visualFeatures }: PaletteArtCanvasProps) {
+  const model = buildPaletteArtModel(colors, seed, artStyle, visualFeatures);
+  const Art = ART[artStyle];
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`${getPaletteArtStyleLabel(artStyle)}, generated from ${model.colors.length} album colors`}>
+      <Art model={model} id={`${artStyle}-${model.seed}`} />
     </svg>
   );
 }

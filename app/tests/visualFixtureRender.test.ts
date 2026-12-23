@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { PALETTE_ART_STYLES, type PaletteArtStyle } from '../src/lib/paletteArtwork';
-import { renderPaletteArtworkDataUrl } from '../src/lib/renderPaletteArt';
+import { renderPaletteArtSvg } from '../src/lib/renderPaletteArt';
 
 const TEST_FIXTURES = [
   {
@@ -71,22 +71,18 @@ describe('Visual Fixture Render Validation (All 8 Fixtures x 5 Styles)', () => {
   for (const fixture of TEST_FIXTURES) {
     describe(`Fixture: ${fixture.name}`, () => {
       it.each(PALETTE_ART_STYLES)('successfully renders and rasters $id through Sharp', async ({ id }) => {
-        const dataUrl = await renderPaletteArtworkDataUrl({
+        const svg = renderPaletteArtSvg({
           colors: fixture.palette,
           artStyle: id as PaletteArtStyle,
           seed: `fixture-${fixture.name}`,
           size: 400,
         });
+        const { info, data } = await sharp(Buffer.from(svg)).raw().toBuffer({ resolveWithObject: true });
+        let painted = 0;
+        for (let offset = 3; offset < data.length; offset += info.channels) if (data[offset] > 200) painted += 1;
 
-        expect(dataUrl.startsWith('data:image/png;base64,')).toBe(true);
-        const base64Data = dataUrl.replace('data:image/png;base64,', '');
-        const pngBuffer = Buffer.from(base64Data, 'base64');
-        expect(pngBuffer.length).toBeGreaterThan(1000);
-
-        const metadata = await sharp(pngBuffer).metadata();
-        expect(metadata.width).toBe(400);
-        expect(metadata.height).toBe(400);
-        expect(metadata.format).toBe('png');
+        expect([info.width, info.height]).toEqual([400, 400]);
+        expect(painted / (400 * 400)).toBeGreaterThan(0.08);
       }, 15000);
     });
   }

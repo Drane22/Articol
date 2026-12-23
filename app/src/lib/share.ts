@@ -88,7 +88,7 @@ export function getAlbumShareFilename(title: string, artistName: string, suffix?
     ? `-${suffix.normalize('NFKD').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase()}`
     : '';
 
-  return `articol-${slug || 'album-artwork'}${safeSuffix}.png`;
+  return `articol-${slug || 'album-artwork'}${safeSuffix}.jpg`;
 }
 
 export function supportsNativeFileShare(navigatorLike: FileShareNavigator, files: File[]): boolean {

@@ -3,6 +3,9 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ['sharp'],
+  outputFileTracingIncludes: {
+    '/album/**': ['./assets/fonts/*.ttf'],
+  },
   async headers() {
     return [
       {

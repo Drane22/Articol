@@ -1,6 +1,5 @@
 import React from 'react';
-import sharp from 'sharp';
-import { PaletteArtCanvas } from '@/components/PaletteArtCanvas';
+import { PaletteArtSvg } from '@/components/PaletteArtCanvas';
 import type { PaletteArtInputColor, PaletteArtStyle } from '@/lib/paletteArtwork';
 import type { VisualFeatures } from '@/lib/types';
 
@@ -69,17 +68,7 @@ function serializeSvgNode(node: React.ReactNode): string {
   return `<${element.type}${attributes ? ` ${attributes}` : ''}>${children}</${element.type}>`;
 }
 
-export async function renderPaletteArtworkDataUrl({
-  colors,
-  artStyle,
-  seed,
-  size = 900,
-  visualFeatures,
-}: RenderPaletteArtworkOptions): Promise<string> {
-  const svg = serializeSvgNode(React.createElement(PaletteArtCanvas, { colors, artStyle, seed, size, visualFeatures }));
-  const png = await sharp(Buffer.from(svg, 'utf8'))
-    .resize(size, size, { fit: 'contain' })
-    .png()
-    .toBuffer();
-  return `data:image/png;base64,${png.toString('base64')}`;
+/** Palette art as SVG markup, ready for `sharp` to draw. */
+export function renderPaletteArtSvg({ size = 900, ...options }: RenderPaletteArtworkOptions): string {
+  return serializeSvgNode(React.createElement(PaletteArtSvg, { ...options, size }));
 }

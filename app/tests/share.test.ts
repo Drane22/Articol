@@ -50,10 +50,10 @@ describe('share URL contract', () => {
     expect(SHARE_IMAGE_SIZES.landscape).toEqual({ width: 1200, height: 630 });
     expect(SHARE_IMAGE_SIZES.portrait).toEqual({ width: 1080, height: 1350 });
     expect(getAlbumShareFilename('BALLADS 1 / Deluxe', 'Joji')).toBe(
-      'articol-joji-ballads-1-deluxe.png',
+      'articol-joji-ballads-1-deluxe.jpg',
     );
     expect(getAlbumShareFilename('BALLADS 1 / Deluxe', 'Joji', 'palette-orbital-weave')).toBe(
-      'articol-joji-ballads-1-deluxe-palette-orbital-weave.png',
+      'articol-joji-ballads-1-deluxe-palette-orbital-weave.jpg',
     );
   });
 

@@ -11,6 +11,8 @@ export interface ShareAlbumData {
   country: string;
   palette: PaletteArtInputColor[];
   visualFeatures?: VisualFeatures;
+  /** True when the catalog had no answer. Such cards must not be cached for long. */
+  isFallback?: boolean;
 }
 
 export const FALLBACK_SHARE_PALETTE: PaletteArtInputColor[] = [
@@ -75,7 +77,9 @@ export function getSuppliedPaletteShareAlbumData(
 }
 
 function artworkUrlFor(album?: Album | null): string {
-  return (album?.artworkUrl || '').replace(/\d+x\d+(bb)?\.(jpe?g|png|webp)/i, '1000x1000bb.$2');
+  return (album?.artworkUrl || '')
+    .replace(/\d+x\d+(bb)?\.(jpe?g|png|webp)/i, '1000x1000bb.$2')
+    .replace(/(dzcdn\.net\/.*\/)\d+x\d+(?=-)/i, '$11000x1000');
 }
 
 function paletteFromAlbum(album?: Album | null): PaletteArtInputColor[] {
@@ -129,7 +133,7 @@ export async function resolvePaletteShareAlbumData(
     };
   }
 
-  if (supplied) return supplied;
+  if (supplied) return { ...supplied, isFallback: true };
   return getShareAlbumData(id, country);
 }
 
@@ -154,5 +158,6 @@ export async function getShareAlbumData(id: string, country: string): Promise<Sh
     releaseYear: '',
     country: normalizeStorefront(country),
     palette: FALLBACK_SHARE_PALETTE,
+    isFallback: true,
   };
 }

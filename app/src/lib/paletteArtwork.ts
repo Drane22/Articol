@@ -13,32 +13,32 @@ export const PALETTE_ART_STYLES = [
   {
     id: 'chromatic-bloom',
     label: 'Succulent Bloom',
-    description: 'A layered rosette grown from the cover palette',
-    formula: 'Leaf area maps to color coverage, reach to salience, roundness to chroma, and ordering to hue.',
+    description: 'A rosette of petals grown from the cover palette',
+    formula: 'Coverage sets how many petals each color gets, chroma their fullness, and accents open at the heart.',
   },
   {
     id: 'palette-dna',
     label: 'Cover Genome',
-    description: 'Cover traits twisted into a translucent sculpture',
-    formula: 'Contrast controls twist depth, symmetry controls regularity, and palette coverage controls ribbon and facet mass.',
+    description: 'The palette strung as beads on a double helix',
+    formula: 'Coverage sets each color\'s run of beads, contrast the width of the helix, and detail its turns.',
   },
   {
     id: 'chord-map',
     label: 'Chord Loom',
-    description: 'Album colors woven into a dimensional textile',
-    formula: 'Coverage controls band width, contrast controls crossing depth, and edge detail controls weave density.',
+    description: 'Album colors woven into a twill cloth',
+    formula: 'Coverage sets how many threads each color gets, and edge detail the density of the weave.',
   },
   {
     id: 'spectrum-code',
     label: 'Cover Pulse',
-    description: 'A sculpted terrain relief shaped by the cover',
-    formula: 'Contrast controls elevation, entropy shapes the terrain, and negative space carves the central basin.',
+    description: 'Stacked ridgelines shaped by the cover',
+    formula: 'Coverage sets the color bands, contrast the height of the ridges, and the focal point where they peak.',
   },
   {
     id: 'orbital-weave',
     label: 'Record Atlas',
-    description: 'A miniature solar system built from the album',
-    formula: 'The dominant color forms the sun; coverage sizes planets while lightness, chroma, and hue place their orbits.',
+    description: 'A planet ringed like the grooves of a record',
+    formula: 'The most vivid color forms the planet; coverage sets the width of each ring and the size of the moons.',
   },
 ] as const;
 
