@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ImageOff, RotateCw } from 'lucide-react';
 import { getArtworkSources } from '@/lib/artworkSources';
 
@@ -29,6 +29,16 @@ export function CoverArtwork({ src, alt, sizes, priority = false, className = ''
     });
   };
 
+  // The server sends the main cover with the page. When it fails before React
+  // has started, no error event arrives here: look at the image instead.
+  const imageRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = imageRef.current;
+    if (priority && image?.complete && image.naturalWidth === 0) handleError();
+    // Only for the image that was there at the start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleRetry = (event: React.MouseEvent) => {
     // The fallback can sit inside a card's link.
     event.preventDefault();
@@ -56,6 +66,7 @@ export function CoverArtwork({ src, alt, sizes, priority = false, className = ''
 
   return (
     <img
+      ref={imageRef}
       key={`${src}-${attempt}-${mode}`}
       src={sources.src}
       srcSet={sources.srcSet}
