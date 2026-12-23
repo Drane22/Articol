@@ -1,57 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const ALLOWED_HOSTS = [
-  'is1-ssl.mzstatic.com',
-  'is2-ssl.mzstatic.com',
-  'is3-ssl.mzstatic.com',
-  'is4-ssl.mzstatic.com',
-  'is5-ssl.mzstatic.com',
-  'coverartarchive.org',
-  'i.discogs.com',
-  'lastfm.freetls.fastly.net',
-  // Covers of catalog albums iTunes does not carry come from Deezer's CDN.
-  'cdn-images.dzcdn.net',
-  'e-cdns-images.dzcdn.net',
-];
+/** Covers come from Apple's and Deezer's image CDNs only. */
+function isCoverHost(host: string): boolean {
+  return host === 'mzstatic.com' || host.endsWith('.mzstatic.com')
+    || host === 'cdn-images.dzcdn.net' || host === 'e-cdns-images.dzcdn.net';
+}
+
+// Raster types only: an SVG served from this origin could run scripts.
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const TIMEOUT_MS = 10_000;
+
+function failure(error: string, status: number): NextResponse {
+  return NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
 
 export async function GET(request: NextRequest) {
   const imageUrl = request.nextUrl.searchParams.get('url');
+  if (!imageUrl) return failure('Missing image URL', 400);
 
-  if (!imageUrl) {
-    return NextResponse.json({ error: 'Missing image URL' }, { status: 400 });
+  let url: URL;
+  try {
+    url = new URL(imageUrl);
+  } catch {
+    return failure('Invalid image URL', 400);
   }
+  if (url.protocol !== 'https:' || url.port || !isCoverHost(url.hostname)) return failure('Host not allowed', 403);
 
   try {
-    const parsedUrl = new URL(imageUrl);
-    const host = parsedUrl.hostname.toLowerCase();
-    const isAllowed = ALLOWED_HOSTS.includes(host) || host.endsWith('.mzstatic.com') || host === 'mzstatic.com';
-    if (!isAllowed) {
-      return NextResponse.json({ error: 'Host not allowed' }, { status: 403 });
-    }
-
-    const imgResponse = await fetch(imageUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-      },
+    const response = await fetch(url, {
+      headers: { Accept: 'image/avif,image/webp,image/jpeg,image/png' },
+      // A redirect could leave the allowed hosts; the CDNs never need one.
+      redirect: 'error',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (!response.ok) return failure(`Image host answered HTTP ${response.status}`, 502);
 
-    if (!imgResponse.ok) {
-      console.warn(`Proxy fetch failed for ${imageUrl}: HTTP ${imgResponse.status}`);
-      return NextResponse.json({ error: `Failed to fetch image: HTTP ${imgResponse.status}` }, { status: 502 });
-    }
+    const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!IMAGE_TYPES.has(contentType)) return failure('Not an image', 502);
+    if (Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES) return failure('Image too large', 502);
+    const body = await response.arrayBuffer();
+    if (body.byteLength > MAX_IMAGE_BYTES) return failure('Image too large', 502);
 
-    const contentType = imgResponse.headers.get('content-type') || 'image/jpeg';
-    const buffer = await imgResponse.arrayBuffer();
-
-    return new NextResponse(buffer, {
-      status: 200,
+    return new NextResponse(body, {
       headers: {
         'Content-Type': contentType,
+        'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800',
       },
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: 'Invalid URL or proxy error' }, { status: 400 });
+  } catch (error) {
+    console.warn(`Image proxy failed for ${url.hostname}:`, error);
+    return failure('Image could not be fetched', 502);
   }
 }

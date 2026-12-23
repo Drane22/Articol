@@ -1,57 +1,21 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  images: {
-    unoptimized: true,
-    remotePatterns: [
+  poweredByHeader: false,
+  serverExternalPackages: ['sharp'],
+  async headers() {
+    return [
       {
-        protocol: 'https',
-        hostname: '**.mzstatic.com',
-        pathname: '/**',
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        ],
       },
-      {
-        protocol: 'https',
-        hostname: 'is1-ssl.mzstatic.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'is2-ssl.mzstatic.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'is3-ssl.mzstatic.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'is4-ssl.mzstatic.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'is5-ssl.mzstatic.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'coverartarchive.org',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'i.discogs.com',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'lastfm.freetls.fastly.net',
-        pathname: '/**',
-      },
-    ],
+    ];
   },
-  serverExternalPackages: ['sharp', 'pg'],
 };
 
 module.exports = nextConfig;
