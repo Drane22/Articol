@@ -177,29 +177,29 @@ export const Header: React.FC = () => {
 
   return (
     <header ref={headerRef} className="site-header sticky top-0 z-50 backdrop-blur-md bg-[var(--bg-canvas)]/80 border-b border-[var(--border-color)] transition-colors">
-      <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6 md:flex md:min-h-16 md:gap-4 md:px-6 md:py-2 lg:px-8">
+      <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex sm:min-h-16 sm:gap-4 sm:px-6 sm:py-2 lg:px-8">
         
         {/* Wordmark */}
         <Link href="/" className="group flex min-w-0 shrink-0 items-center space-x-2">
           <span className="wordmark-articol text-xl sm:text-2xl font-serif text-[var(--text-primary)] group-hover:opacity-80 transition-opacity">
             articol
           </span>
-          <span className="hidden sm:inline text-[11px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
+          <span className="hidden md:inline text-[11px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
             archival
           </span>
         </Link>
 
         {/* Navigation Links */}
-        <nav ref={searchContainerRef} className="relative order-3 col-span-2 flex w-full min-w-0 items-center gap-1.5 text-sm font-medium md:order-none md:ml-auto md:w-auto md:gap-6">
-          <div className="min-w-0 flex-1 md:relative md:flex-none">
+        <nav ref={searchContainerRef} className="relative order-3 col-span-2 flex w-full min-w-0 items-center gap-1.5 text-sm font-medium sm:order-none sm:ml-auto sm:w-auto sm:gap-4 md:gap-6">
+          <div className="min-w-0 flex-1 sm:flex-none">
             <button
               ref={searchButtonRef}
               type="button"
               onClick={handleSearchClick}
               aria-expanded={pathname !== '/' ? isSearchOpen : undefined}
               aria-controls={pathname !== '/' ? 'global-search-panel' : 'home-search-input'}
-              className={`inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:w-auto md:rounded-none md:px-0 ${
-                pathname === '/' || isSearchOpen ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold md:bg-transparent' : 'text-[var(--text-muted)]'
+              className={`inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] sm:w-auto sm:rounded-none sm:px-0 ${
+                pathname === '/' || isSearchOpen ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold sm:bg-transparent' : 'text-[var(--text-muted)]'
               }`}
             >
               <Search className="w-4 h-4" />
@@ -209,7 +209,7 @@ export const Header: React.FC = () => {
             {pathname !== '/' && isSearchOpen && (
               <div
                 id="global-search-panel"
-                className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-50 w-auto overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] text-left shadow-2xl md:left-auto md:right-0 md:top-[calc(100%+0.85rem)] md:w-[min(28rem,calc(100vw-2rem))]"
+                className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-50 w-auto overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] text-left shadow-2xl sm:left-auto sm:w-[27rem] md:w-[28rem]"
               >
                 <div className="flex items-center gap-2 border-b border-[var(--border-color)] px-3 py-2.5">
                   <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
@@ -260,7 +260,7 @@ export const Header: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="max-h-[min(24rem,60vh)] overflow-y-auto">
+                <div className="max-h-[min(24rem,calc(100dvh-var(--app-header-height)-8.5rem))] overflow-y-auto overscroll-contain">
                   {!searchQuery.trim() && <p className="px-4 py-4 text-xs text-[var(--text-muted)]">Type an album or artist name.</p>}
                   {isSearching && <p className="px-4 py-4 text-xs text-[var(--text-muted)]" role="status">Finding records...</p>}
                   {!isSearching && searchError && (
@@ -296,9 +296,10 @@ export const Header: React.FC = () => {
           </div>
           <Link
             href="/explore"
+            onClick={() => setIsSearchOpen(false)}
             aria-current={pathname === '/explore' ? 'page' : undefined}
-            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
-              pathname === '/explore' ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold md:bg-transparent' : 'text-[var(--text-muted)]'
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] sm:flex-none sm:justify-start sm:rounded-none sm:px-0 ${
+              pathname === '/explore' && !isSearchOpen ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold sm:bg-transparent' : 'text-[var(--text-muted)]'
             }`}
           >
             <Compass className="w-4 h-4" />
@@ -306,9 +307,10 @@ export const Header: React.FC = () => {
           </Link>
           <Link
             href="/saved"
+            onClick={() => setIsSearchOpen(false)}
             aria-current={pathname === '/saved' ? 'page' : undefined}
-            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] md:flex-none md:justify-start md:rounded-none md:px-0 ${
-              pathname === '/saved' ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold md:bg-transparent' : 'text-[var(--text-muted)]'
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] sm:flex-none sm:justify-start sm:rounded-none sm:px-0 ${
+              pathname === '/saved' && !isSearchOpen ? 'bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold sm:bg-transparent' : 'text-[var(--text-muted)]'
             }`}
           >
             <Bookmark className="w-4 h-4" />
