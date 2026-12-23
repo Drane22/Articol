@@ -40,8 +40,10 @@ const EXPLICITNESS: Record<string, string> = { explicit: 'Explicit', cleaned: 'C
 
 const loadShareCardModal = () => import('@/components/ShareCardModal').then(module => module.ShareCardModal);
 const ShareCardModal = dynamic(loadShareCardModal);
-const WhyMatchModal = dynamic(() => import('@/components/WhyMatchModal').then(module => module.WhyMatchModal));
-const ArtworkFocusModal = dynamic(() => import('@/components/ArtworkFocusModal').then(module => module.ArtworkFocusModal));
+const loadWhyMatchModal = () => import('@/components/WhyMatchModal').then(module => module.WhyMatchModal);
+const WhyMatchModal = dynamic(loadWhyMatchModal);
+const loadArtworkFocusModal = () => import('@/components/ArtworkFocusModal').then(module => module.ArtworkFocusModal);
+const ArtworkFocusModal = dynamic(loadArtworkFocusModal);
 
 /** Applies the storefront of a shared link (`?country=JP`) once. */
 function SharedCountryReader() {
@@ -105,6 +107,15 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   useEffect(() => {
     recordRecentAlbum(initialAlbum);
   }, [initialAlbum]);
+
+  // Fetch the dialogs' code once the page has settled, so they open at once.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      Promise.all([loadShareCardModal(), loadWhyMatchModal(), loadArtworkFocusModal()])
+        .catch(() => undefined); // Opening a dialog tries again.
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!copiedShare) return;
@@ -448,7 +459,9 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             )}
           </section>
 
-        {/* Modal for "Why this match" explanation */}
+        {/* Dialogs. Their own boundary: without it, the whole page would be
+            swapped for its loading skeleton while a dialog's code arrives. */}
+        <Suspense fallback={null}>
         {selectedWhyMatch && (
           <WhyMatchModal
             queryAlbum={album}
@@ -470,6 +483,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             onClose={() => setIsShareOpen(false)}
           />
         )}
+        </Suspense>
 
       </div>
     </div>
