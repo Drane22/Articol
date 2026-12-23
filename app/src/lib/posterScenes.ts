@@ -369,15 +369,28 @@ function modernTiles(scene: Scene): string {
   const rows = Math.ceil(h / size);
   const taken = new Set<string>();
   let out = '';
+  // A cream and a deep ink, both tinted by the liveliest color, keep a quiet
+  // palette from running together.
+  const vivid = vividOf(colors).displayHex;
+  const paints = [...colors.map((color) => color.displayHex), vivid, tone(vivid, 0.93, 0.45), tone(vivid, 0.27, 0.9)];
+  const contrast = (first: string, second: string) => {
+    const [l1, c1, h1] = hexToOklch(first);
+    const [l2, c2, h2] = hexToOklch(second);
+    return Math.abs(l1 - l2) + Math.hypot(c1 - c2, 2 * Math.sqrt(c1 * c2) * Math.sin(((h1 - h2) * Math.PI) / 360)) * 1.6;
+  };
   const tile = (x: number, y: number, s: number, key: number) => {
     const pick = (salt: number) => u(4000 + key * 13 + salt);
-    const first = colorAt(colors, pick(0));
-    const second = colors[(colors.indexOf(first) + 1 + Math.floor(pick(1) * Math.max(1, colors.length - 1))) % colors.length];
-    const third = colors[(colors.indexOf(second) + 1 + Math.floor(pick(2) * Math.max(1, colors.length - 1))) % colors.length];
-    const lift = (pick(5) - 0.5) * 0.09;
-    const a = shade(first.displayHex, lift);
-    const b = second === first ? shade(first.displayHex, -0.24) : shade(second.displayHex, lift);
-    const c = third === second || third === first ? shade(second.displayHex, second.lightness > 0.6 ? -0.22 : 0.2) : third.displayHex;
+    /** One of the paints that stand out from all of `others`. */
+    const against = (others: string[], salt: number) => {
+      const clear = paints.map((paint) => ({ paint, gap: Math.min(...others.map((other) => contrast(paint, other))) }))
+        .sort((first, second) => second.gap - first.gap);
+      const strong = clear.filter(({ gap }) => gap > 0.2);
+      return (strong.length ? strong : clear.slice(0, 1))[Math.floor(pick(salt) * Math.max(1, strong.length))].paint;
+    };
+    const ground = pick(0) < 0.24 ? paints[colors.length + Math.floor(pick(6) * 3)] : colorAt(colors, pick(7)).displayHex;
+    const a = shade(ground, (pick(5) - 0.5) * 0.07);
+    const b = against([a], 1);
+    const c = against([a, b], 2);
     const half = s / 2;
     const quarter = (radius: number, fill: string) => `<path d="M0 0H${n(radius)}A${n(radius)} ${n(radius)} 0 0 1 0 ${n(radius)}Z" fill="${fill}"/>`;
     const disc = (x0: number, y0: number, radius: number, fill: string) => `<circle cx="${n(x0)}" cy="${n(y0)}" r="${n(radius)}" fill="${fill}"/>`;
