@@ -20,7 +20,7 @@ import { getAbsoluteUrl, getAlbumPosterPath, getAlbumShareFilename, getAlbumShar
 import { DEFAULT_PALETTE_DISPLAY_LIMIT, limitPalette, type PaletteDisplayLimit } from '@/lib/palette';
 import { toggleSavedAlbum, useSavedAlbums } from '@/lib/savedAlbums';
 import { recordRecentAlbum } from '@/lib/recentAlbums';
-import { readBrowseReturn } from '@/lib/browseReturn';
+import { readBrowseReturn, returnToBrowse } from '@/lib/browseReturn';
 import { copyText } from '@/lib/clipboard';
 import { formatPalette, PALETTE_FORMATS, type PaletteFormat } from '@/lib/paletteExport';
 
@@ -198,6 +198,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
         {/* Back Link */}
         <Link
           href={backLink.href}
+          onClick={returnToBrowse}
           className="inline-flex min-h-11 items-center space-x-1.5 text-xs font-mono text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />

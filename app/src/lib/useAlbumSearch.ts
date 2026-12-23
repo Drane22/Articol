@@ -18,6 +18,9 @@ interface SearchOutcome {
   failed: boolean;
 }
 
+/** The last answer, so that returning to a search shows it at once. */
+let lastOutcome: SearchOutcome | null = null;
+
 interface AlbumSearchOptions {
   query: string;
   scope: SearchScope;
@@ -33,7 +36,7 @@ interface AlbumSearchOptions {
 export function useAlbumSearch({ query, scope, limit, enabled = true }: AlbumSearchOptions) {
   const trimmed = query.trim();
   const key = enabled && trimmed ? JSON.stringify([trimmed, scope, limit]) : '';
-  const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
+  const [outcome, setOutcome] = useState<SearchOutcome | null>(lastOutcome);
   const current = key && outcome?.key === key ? outcome : null;
   const isLoading = Boolean(key) && !current;
 
@@ -47,7 +50,9 @@ export function useAlbumSearch({ query, scope, limit, enabled = true }: AlbumSea
         const response = await fetch(`/api/search?${params}`, { signal: controller.signal });
         if (!response.ok) throw new Error(`Search failed: HTTP ${response.status}`);
         const data = await response.json();
-        if (!controller.signal.aborted) setOutcome({ key, results: data.results || [], failed: false });
+        if (controller.signal.aborted) return;
+        lastOutcome = { key, results: data.results || [], failed: false };
+        setOutcome(lastOutcome);
       } catch (error) {
         if (controller.signal.aborted) return;
         console.error('Search error:', error);

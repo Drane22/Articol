@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Bookmark, Disc, Download, Search, Trash2, Upload } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
-import { rememberBrowse } from '@/lib/browseReturn';
+import { rememberBrowse, useScrollReturn } from '@/lib/browseReturn';
 import { arrangeSavedAlbums, clearSavedAlbums, exportSavedAlbums, importSavedAlbums, useSavedAlbums, type SavedSort } from '@/lib/savedAlbums';
 
 const SORTS: Array<{ value: SavedSort; label: string }> = [
@@ -25,6 +25,7 @@ export default function SavedPage() {
   const shown = useMemo(() => arrangeSavedAlbums(savedAlbums, query, sort), [savedAlbums, query, sort]);
 
   useEffect(() => rememberBrowse('/saved'), []);
+  useScrollReturn(savedAlbums.length > 0);
 
   const handleExport = () => {
     const url = URL.createObjectURL(new Blob([exportSavedAlbums(savedAlbums)], { type: 'application/json' }));

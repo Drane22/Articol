@@ -7,12 +7,16 @@ import { Search, Loader2, ArrowRight, X } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
 import { CardSkeletonGrid } from '@/components/CardSkeletonGrid';
 import { SurpriseButton } from '@/components/SurpriseButton';
-import { rememberBrowse } from '@/lib/browseReturn';
+import { rememberBrowse, useScrollReturn } from '@/lib/browseReturn';
 import { clearRecentAlbums, useRecentAlbums } from '@/lib/recentAlbums';
 import type { AlbumSummary, SearchScope } from '@/lib/types';
 import { SEARCH_SCOPES, useAlbumSearch } from '@/lib/useAlbumSearch';
 
 const RECENT_SHOWN = 6;
+
+/** The featured covers of this visit: a random pick, so it is kept for the way
+ * back from an album. */
+let lastSpotlight: AlbumSummary[] = [];
 
 /** Reports `?q=` and `?scope=` changes. A separate component, so that only it
  * (and not the whole page) is left out of the prerendered HTML. */
@@ -39,8 +43,11 @@ export default function HomePage() {
 
   // The search lives in the URL, so it survives a reload, the back button and
   // sharing. `urlPath` is the URL as this page last wrote or read it.
+  // The query is read from the URL after the first render.
+  const [isUrlRead, setIsUrlRead] = useState(false);
   const urlPath = useRef<string | null>(null);
   const readUrl = useCallback((urlQuery: string, urlScope: SearchScope) => {
+    setIsUrlRead(true);
     const path = homePath(urlQuery, urlScope);
     if (path === urlPath.current) return;
     const isFirstRead = urlPath.current === null;
@@ -66,6 +73,7 @@ export default function HomePage() {
   const [spotlightError, setSpotlightError] = useState(false);
   const [spotlightRetry, setSpotlightRetry] = useState(0);
   useEffect(() => {
+    if (lastSpotlight.length) return;
     const controller = new AbortController();
     setSpotlightError(false);
     fetch('/api/discover?featured=true', { signal: controller.signal })
@@ -74,7 +82,8 @@ export default function HomePage() {
         return response.json();
       })
       .then((data) => {
-        setSpotlight(data.albums || []);
+        lastSpotlight = data.albums || [];
+        setSpotlight(lastSpotlight);
         setSpotlightError(!data.albums?.length);
       })
       .catch(() => {
@@ -84,6 +93,7 @@ export default function HomePage() {
   }, [spotlightRetry]);
 
   const recentAlbums = useRecentAlbums();
+  useScrollReturn(isUrlRead && (hasQuery ? results.length > 0 : spotlight.length > 0));
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">

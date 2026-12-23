@@ -7,7 +7,7 @@ import { AlbumCard } from '@/components/AlbumCard';
 import { CardSkeletonGrid } from '@/components/CardSkeletonGrid';
 import { ColorSpectrumSlider } from '@/components/ColorSpectrumSlider';
 import { SurpriseButton } from '@/components/SurpriseButton';
-import { rememberBrowse } from '@/lib/browseReturn';
+import { rememberBrowse, useScrollReturn } from '@/lib/browseReturn';
 import { findExploreColor } from '@/lib/exploreColors';
 import { EXPLORE_DECADES, EXPLORE_GENRES, EXPLORE_TONES, findExploreGenre, findExploreTone } from '@/lib/exploreFilters';
 import { getArtworkSources } from '@/lib/artworkSources';
@@ -15,6 +15,11 @@ import { lensCopy } from '@/lib/lensCopy';
 import type { AlbumSummary, CatalogLens } from '@/lib/types';
 
 const PAGE_SIZE = 48;
+
+/** What Explore last showed. Kept while the tab is open, so that coming back
+ * from an album finds every page that was loaded. */
+let lastView: { filterKey: string; offset: number; albums: AlbumSummary[]; total: number; nextOffset: number | null } | null = null;
+let lastLenses: CatalogLens[] | null = null;
 
 type ExploreParam = 'lens' | 'color' | 'decade' | 'genre' | 'tone';
 
@@ -90,11 +95,12 @@ function ExploreView() {
   }, [pathname, router, searchParams]);
 
   // ------------------------------------------------------------------ lenses
-  const [lenses, setLenses] = useState<CatalogLens[] | null>(null);
+  const [lenses, setLenses] = useState<CatalogLens[] | null>(lastLenses);
   const [lensError, setLensError] = useState(false);
   const [lensRetry, setLensRetry] = useState(0);
 
   useEffect(() => {
+    if (lastLenses) return;
     const controller = new AbortController();
     setLensError(false);
     fetch('/api/lenses', { signal: controller.signal })
@@ -102,7 +108,10 @@ function ExploreView() {
         if (!response.ok) throw new Error(`Lens request failed: ${response.status}`);
         return response.json();
       })
-      .then((data) => setLenses(data.lenses || []))
+      .then((data) => {
+        lastLenses = data.lenses?.length ? data.lenses : null;
+        setLenses(data.lenses || []);
+      })
       .catch((error) => {
         if (error.name === 'AbortError') return;
         console.error('Explore lenses error:', error);
@@ -139,17 +148,24 @@ function ExploreView() {
   };
 
   // ------------------------------------------------------------------ albums
-  const [albums, setAlbums] = useState<AlbumSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [total, setTotal] = useState(0);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const filterKey = JSON.stringify([activeLens, activeColor?.id ?? null, activeDecade, activeGenre?.id ?? null, activeTone?.id ?? null]);
+  const [restored] = useState(() => lastView?.filterKey === filterKey ? lastView : null);
+  const [albums, setAlbums] = useState<AlbumSummary[]>(restored?.albums ?? []);
+  const [isLoading, setIsLoading] = useState(!restored);
+  const [total, setTotal] = useState(restored?.total ?? 0);
+  const [nextOffset, setNextOffset] = useState<number | null>(restored?.nextOffset ?? null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const filterKey = JSON.stringify([activeLens, activeColor?.id ?? null, activeDecade, activeGenre?.id ?? null, activeTone?.id ?? null]);
-  const [page, setPage] = useState({ filterKey: '', offset: 0 });
+  const [page, setPage] = useState({ filterKey: restored?.filterKey ?? '', offset: restored?.offset ?? 0 });
+  // The request whose covers are on the page.
+  const shownRequest = useRef(restored ? `${restored.filterKey}@${restored.offset}` : null);
+  useScrollReturn(albums.length > 0);
   const offset = page.filterKey === filterKey ? page.offset : 0;
 
   useEffect(() => {
+    const request = `${filterKey}@${offset}`;
+    if (shownRequest.current === request) return;
+    shownRequest.current = null;
     const controller = new AbortController();
     let isCurrentRequest = true;
     setIsLoading(true);
@@ -175,11 +191,20 @@ function ExploreView() {
       })
       .then((data) => {
         if (!isCurrentRequest) return;
-        setAlbums((current) => offset === 0 ? data.albums || [] : Array.from(
-          new Map<number, AlbumSummary>([...current, ...(data.albums || [])].map((album) => [album.itunesCollectionId, album])).values(),
-        ));
-        setTotal(data.count || 0);
-        setNextOffset(data.nextOffset ?? null);
+        const earlier = offset > 0 && lastView?.filterKey === filterKey ? lastView.albums : [];
+        lastView = {
+          filterKey,
+          offset,
+          albums: Array.from(
+            new Map<number, AlbumSummary>([...earlier, ...(data.albums || [])].map((album) => [album.itunesCollectionId, album])).values(),
+          ),
+          total: data.count || 0,
+          nextOffset: data.nextOffset ?? null,
+        };
+        shownRequest.current = request;
+        setAlbums(lastView.albums);
+        setTotal(lastView.total);
+        setNextOffset(lastView.nextOffset);
         setIsLoading(false);
       })
       .catch((fetchError) => {
