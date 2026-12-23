@@ -209,7 +209,7 @@ export const Header: React.FC = () => {
               }`}
             >
               <Search className="w-4 h-4" />
-              <span className="text-[11px] sm:text-xs md:text-sm">Search</span>
+              <span className="text-[0.6875rem] sm:text-xs md:text-sm">Search</span>
             </button>
 
             {pathname !== '/' && isSearchOpen && (
@@ -309,7 +309,7 @@ export const Header: React.FC = () => {
             }`}
           >
             <Compass className="w-4 h-4" />
-            <span className="text-[11px] sm:text-xs md:text-sm">Explore</span>
+            <span className="text-[0.6875rem] sm:text-xs md:text-sm">Explore</span>
           </Link>
           <Link
             href="/saved"
@@ -320,7 +320,7 @@ export const Header: React.FC = () => {
             }`}
           >
             <Bookmark className="w-4 h-4" />
-            <span className="text-[11px] sm:text-xs md:text-sm">Saved</span>
+            <span className="text-[0.6875rem] sm:text-xs md:text-sm">Saved</span>
           </Link>
         </nav>
 

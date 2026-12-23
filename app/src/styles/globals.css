@@ -1500,6 +1500,22 @@
   letter-spacing: -0.04em;
 }
 
+/* Text enlarged in the browser on a phone. The width is measured in the
+   visitor's text size, so an ordinary phone (20rem and up) is not affected. */
+@media (max-width: 18rem) {
+  .site-header { position: static; }
+  .site-header svg:not(button[aria-label] svg) { display: none; }
+  .site-header nav { gap: 0; }
+  .site-header nav > *,
+  .site-header nav button { padding-inline: 0; }
+  .site-header .wordmark-articol { font-size: 1rem; }
+  main section > .flex,
+  main label,
+  .curated-collections__heading { flex-wrap: wrap; }
+  main select { max-width: 100%; }
+  .recommendation-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
 /* Ambient Palette Background Wash */
   .ambient-wash {
   position: absolute;
