@@ -945,8 +945,8 @@
 
 .share-studio__options {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+  gap: 0.75rem 0.6rem;
 }
 
 .share-option {
@@ -959,7 +959,7 @@
 }
 
 .share-option__preview {
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1;
   overflow: hidden;
   border-radius: 0.5rem;
   outline: 2px solid transparent;
@@ -1003,6 +1003,74 @@
   color: var(--text-muted);
   font-size: 0.8125rem;
   line-height: 1.45;
+}
+
+.share-studio__parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.share-part {
+  position: relative;
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.75rem 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.share-part .wordmark-articol {
+  font-size: 1.0625rem;
+}
+
+.share-part:hover {
+  border-color: var(--text-muted);
+}
+
+.share-part:has(:checked) {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+.share-part:has(:focus-visible) {
+  outline: 3px solid var(--accent-info);
+  outline-offset: 2px;
+}
+
+.share-part__check {
+  width: 0.95rem;
+  height: 0.95rem;
+  opacity: 0.2;
+}
+
+.share-part:has(:checked) .share-part__check {
+  opacity: 1;
+}
+
+.share-studio__title-input {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.65rem;
+  padding-inline: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--text-primary);
+  /* Below 16px, iPhones zoom the page when the field takes focus. */
+  font-size: 1rem;
+}
+
+.share-studio__title-input:focus-visible {
+  outline: 3px solid var(--accent-info);
+  outline-offset: 1px;
 }
 
 .share-studio__footer {
@@ -1286,6 +1354,20 @@
 
   .share-dialog-panel.is-closing {
     transform: translateY(1.5rem);
+  }
+}
+
+/* The poster stays in sight while its design and words change. It lets go
+   while typing, when the keyboard needs the room. */
+@media (max-width: 767px) and (min-height: 600px) {
+  .share-studio__body:not(:has(.share-studio__title-input:focus)) .share-studio__stage {
+    position: sticky;
+    z-index: 1;
+    top: -0.25rem;
+    height: calc(var(--stage-height) + 0.75rem);
+    margin: 0 -1rem -0.75rem;
+    padding-inline: 1rem;
+    background: var(--bg-card);
   }
 }
 

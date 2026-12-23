@@ -29,13 +29,18 @@ const markup = renderToStaticMarkup(
 describe('ShareCardModal', () => {
   it('shows a small poster while the full file is drawn', () => {
     expect(markup).toContain('share-studio__image--waiting');
-    expect(markup).toMatch(/src="\/album\/123\/share-image\?country=PH&amp;size=thumb"/);
+    expect(markup).toMatch(/src="\/album\/123\/share-image\?country=PH&amp;size=thumb&amp;hide=title%2Cartist%2Cbrand"/);
   });
 
   it('offers the cover, ten scenes and four sizes', () => {
     expect(markup.match(/name="share-design"/g)).toHaveLength(11);
     expect(markup.match(/name="share-size"/g)).toHaveLength(4);
-    expect(markup.match(/checked=""/g)).toHaveLength(2);
+    expect(markup.match(/checked=""/g)).toHaveLength(5);
+  });
+
+  it('starts with every line on and the album title in the field', () => {
+    expect(markup.match(/type="checkbox"[^>]*checked=""/g)).toHaveLength(3);
+    expect(markup).toMatch(/<input type="text"[^>]*value="Test Record"/);
   });
 
   it('waits for the image before sharing it, but not to copy the link', () => {

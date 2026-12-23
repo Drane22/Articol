@@ -5,7 +5,7 @@ import { Check, Copy, Download, LoaderCircle, Share2, X } from 'lucide-react';
 import { DialogFrame } from '@/components/DialogFrame';
 import { PALETTE_ART_STYLES, parsePaletteInputColors, type PaletteArtStyle } from '@/lib/paletteArtwork';
 import { fetchPosterFile, prefetchPoster } from '@/lib/posterAssets';
-import { DOWNLOAD_FORMATS, getPosterGround, POSTER_FORMATS, type DownloadFormat, type PosterFormat } from '@/lib/posterLayout';
+import { DOWNLOAD_FORMATS, getPosterGround, MAX_HEADING_LENGTH, POSTER_FORMATS, POSTER_PARTS, type DownloadFormat, type PosterFormat, type PosterPart, type PosterText } from '@/lib/posterLayout';
 import { getAlbumPosterPath, getAlbumShareFilename, isShareCancellation, supportsNativeFileShare } from '@/lib/share';
 import type { Album } from '@/lib/types';
 
@@ -18,7 +18,7 @@ interface ShareCardModalProps {
 
 type Design = 'cover' | PaletteArtStyle;
 
-interface ReadyPoster { url: string; file: File; previewUrl: string }
+interface ReadyPoster { url: string; design: Design; size: DownloadFormat; file: File; previewUrl: string }
 
 const DESIGNS: Array<{ id: Design; label: string; description: string }> = [
   { id: 'cover', label: 'Album cover', description: 'The original sleeve, edge to edge' },
@@ -31,6 +31,10 @@ const SIZE_LABELS: Record<DownloadFormat, { label: string; detail: string; use: 
   print: { label: 'Print', detail: '8 × 10 in', use: 'sharp enough to frame' },
   desktop: { label: 'Desktop', detail: '16:9', use: 'for a computer wallpaper' },
 };
+
+const PART_LABELS: Record<PosterPart, string> = { title: 'Title', artist: 'Artist and year', brand: 'articol' };
+const NO_TEXT: PosterText = { hide: POSTER_PARTS };
+const TYPING_PAUSE_MS = 500;
 
 function downloadFile(file: File) {
   const objectUrl = URL.createObjectURL(file);
@@ -45,9 +49,18 @@ function downloadFile(file: File) {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
+/** The title to ask for, or '' when it is still the album's own. */
+function toHeading(input: string, albumTitle: string): string {
+  const typed = input.trim().replace(/\s+/g, ' ');
+  return typed === albumTitle.trim() ? '' : typed;
+}
+
 export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCardModalProps) {
   const [design, setDesign] = useState<Design>('cover');
   const [size, setSize] = useState<DownloadFormat>('post');
+  const [titleInput, setTitleInput] = useState(album.title);
+  const [heading, setHeading] = useState('');
+  const [hidden, setHidden] = useState<PosterPart[]>([]);
   const [ready, setReady] = useState<ReadyPoster | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -57,8 +70,12 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
 
   const palette = useMemo(() => parsePaletteInputColors(album.dominantPalette), [album.dominantPalette]);
   const { ground } = useMemo(() => getPosterGround(palette), [palette]);
+  // A title taken off, or left as it was, asks for nothing special.
+  const text: PosterText = { heading: hidden.includes('title') ? undefined : heading, hide: hidden };
   const posterUrl = (style: Design, format: PosterFormat) => getAlbumPosterPath(album.id, album.country, {
     size: format,
+    // The small pictures show the art alone; words would be too small to read.
+    text: format === 'thumb' ? NO_TEXT : text,
     ...(style !== 'cover' && {
       style,
       album: { title: album.title, artistName: album.artistName, releaseYear: album.releaseYear, palette },
@@ -72,8 +89,16 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
   const filename = posterFilename(design, size);
   const current = DESIGNS.find((option) => option.id === design)!;
   const { width, height } = POSTER_FORMATS[size];
-  const poster = ready?.url === url ? ready : null;
+  const isTyping = !hidden.includes('title') && toHeading(titleInput, album.title) !== heading;
+  const poster = ready?.url === url && !isTyping ? ready : null;
+  // With only the words changed, the last poster stays up until the next one.
+  const shown = poster ?? (ready?.design === design && ready.size === size ? ready : null);
   const hasFailed = failedUrl === url;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHeading(toHeading(titleInput, album.title)), TYPING_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [album.title, titleInput]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -84,13 +109,13 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
         const previousUrl = previewUrlRef.current;
         previewUrlRef.current = URL.createObjectURL(file);
         if (previousUrl) URL.revokeObjectURL(previousUrl);
-        setReady({ url, file, previewUrl: previewUrlRef.current });
+        setReady({ url, design, size, file, previewUrl: previewUrlRef.current });
       })
       .catch(() => {
         if (isCurrent) setFailedUrl(url);
       });
     return () => { isCurrent = false; };
-  }, [attempt, filename, url]);
+  }, [attempt, design, filename, size, url]);
 
   useEffect(() => () => {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -150,20 +175,18 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
                 style={{ '--ratio': width / height, backgroundColor: ground } as React.CSSProperties}
                 aria-busy={!poster && !hasFailed}
               >
-                {poster ? (
+                {shown ? (
                   <img
-                    key={poster.previewUrl}
-                    src={poster.previewUrl}
+                    key={shown.previewUrl}
+                    src={shown.previewUrl}
                     alt={`${current.label} poster for ${album.title} by ${album.artistName}`}
                     className="share-studio__image"
                   />
                 ) : (
-                  <>
-                    {/* The small poster stands in, softly, until the full file arrives. */}
-                    <img key={design} src={posterUrl(design, 'thumb')} alt="" className="share-studio__image share-studio__image--waiting" />
-                    {!hasFailed && <LoaderCircle className="share-studio__spinner animate-spin" strokeWidth={1.5} aria-hidden="true" />}
-                  </>
+                  // The small picture stands in, softly, until the full file arrives.
+                  <img key={design} src={posterUrl(design, 'thumb')} alt="" className="share-studio__image share-studio__image--waiting" />
                 )}
+                {!poster && !hasFailed && <LoaderCircle className="share-studio__spinner animate-spin" strokeWidth={1.5} aria-hidden="true" />}
               </div>
             </div>
 
@@ -218,6 +241,42 @@ export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCard
                 <p className="share-studio__description">
                   {current.description}. {width} × {height} pixels, {SIZE_LABELS[size].use}.
                 </p>
+              </fieldset>
+
+              <fieldset disabled={isSharing}>
+                <legend>Text</legend>
+                <div className="share-studio__parts">
+                  {POSTER_PARTS.map((part) => (
+                    <label key={part} className="share-part">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.includes(part)}
+                        onChange={(event) => {
+                          const isShown = event.target.checked;
+                          setMessage(null);
+                          setHidden((parts) => POSTER_PARTS.filter((item) => (item === part ? !isShown : parts.includes(item))));
+                        }}
+                        className="sr-only"
+                      />
+                      <Check className="share-part__check" strokeWidth={2.25} aria-hidden="true" />
+                      <span className={part === 'brand' ? 'wordmark-articol' : undefined}>{PART_LABELS[part]}</span>
+                    </label>
+                  ))}
+                </div>
+                {!hidden.includes('title') && (
+                  <input
+                    type="text"
+                    value={titleInput}
+                    onChange={(event) => { setMessage(null); setTitleInput(event.target.value); }}
+                    onBlur={() => { if (!titleInput.trim()) setTitleInput(album.title); }}
+                    maxLength={MAX_HEADING_LENGTH}
+                    placeholder={album.title}
+                    aria-label="Title on the poster"
+                    className="share-studio__title-input"
+                    autoComplete="off"
+                    enterKeyHint="done"
+                  />
+                )}
               </fieldset>
             </div>
           </div>
