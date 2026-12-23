@@ -426,7 +426,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             ) : recommendationError ? (
               <div className="text-center py-16 border border-dashed border-[var(--border-color)] rounded-xl space-y-3">
                 <p className="text-sm text-[var(--text-muted)]">{recommendationError}</p>
-                <button type="button" onClick={() => setRecommendationRetry((value) => value + 1)} className="inline-flex min-h-11 items-center rounded-full px-4 text-xs font-mono hover:bg-[var(--accent-soft)]">Try again</button>
+                <button type="button" onClick={() => setRecommendationRetry((value) => value + 1)} className="premium-button premium-button--secondary">Try again</button>
               </div>
             ) : recommendations.length === 0 ? (
               <div className="text-center py-16 border border-dashed border-[var(--border-color)] rounded-xl space-y-3">

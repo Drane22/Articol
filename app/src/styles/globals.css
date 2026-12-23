@@ -529,7 +529,7 @@
 .why-match-story__chapters p {
   margin: 0.25rem 0 0;
   color: var(--text-primary);
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   line-height: 1.4;
 }
 
@@ -546,7 +546,7 @@
   min-width: 0;
   padding: 0.55rem 0.75rem;
   border-top: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
 }
 
 .why-match-story__verdict span {

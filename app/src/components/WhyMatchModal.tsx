@@ -64,7 +64,7 @@ export const WhyMatchModal: React.FC<WhyMatchModalProps> = ({
         ? 'Not twins—more like visual pen pals.'
         : 'The connection lives in the details.';
   const storyBridge = isMusicRelation
-    ? `${reasonDetails.join(' and ') || 'a shared musical thread'} ${reasonDetails.length > 1 ? 'pull' : 'pulls'} both records into the same listening path.`
+    ? `${reasonDetails.join(' and ') || 'a shared musical thread'}`.replace(/^./, (letter) => letter.toUpperCase()) + ` ${reasonDetails.length > 1 ? 'pull' : 'pulls'} both records into the same listening path.`
     : `${visualOpeners[primaryCategory || ''] || 'The visual connection starts with'} ${reasonDetails.join(' and ') || 'a shared visual language'}.`;
   const storyPayoff = sharedAttributeValues.length
     ? `${sharedAttributeValues.join(' and ')} ${sharedAttributeValues.length > 1 ? 'supply' : 'supplies'} the final bit of chemistry.`

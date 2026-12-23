@@ -61,7 +61,7 @@ export default function RootLayout({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row justify-between items-center gap-x-6 gap-y-2 text-balance font-mono">
             <span>articol © {new Date().getFullYear()} — Visual Album Discovery</span>
             <span>Data from Deezer, MusicBrainz, ListenBrainz &amp; iTunes</span>
-            <span className="text-[var(--accent-info)]">Built by Drane</span>
+            <span>Built by Drane</span>
           </div>
         </footer>
         </CountryProvider>
