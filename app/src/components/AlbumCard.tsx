@@ -75,7 +75,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
           aria-label={isSaved ? `Remove ${album.title} from saved` : `Save ${album.title}`}
         >
           {isSaved ? (
-            <Check className="h-4 w-4 theme-success" strokeWidth={1.8} />
+            <Check className="h-4 w-4 text-emerald-400" strokeWidth={2.4} />
           ) : (
             <Bookmark className="h-4 w-4" strokeWidth={1.6} />
           )}
@@ -88,7 +88,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
             href={`/album/${album.itunesCollectionId}`}
             className="block hover:text-[var(--accent-info)] transition-colors"
           >
-            <h3 className="text-sm font-serif font-semibold truncate leading-tight text-[var(--text-primary)]" title={album.title}>
+            <h3 className="text-sm font-serif font-semibold line-clamp-2 break-words leading-tight text-[var(--text-primary)]" title={album.title}>
               {album.title}
             </h3>
           </Link>
