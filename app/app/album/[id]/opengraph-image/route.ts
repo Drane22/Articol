@@ -1,4 +1,4 @@
-import { renderShareCard, shareCardHeaders } from '@/lib/shareCard';
+import { posterHeaders, renderPoster } from '@/lib/poster';
 import { getShareAlbumData } from '@/lib/shareImageData';
 
 export const runtime = 'nodejs';
@@ -11,6 +11,6 @@ export const runtime = 'nodejs';
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const album = await getShareAlbumData(id, 'PH');
-  const card = await renderShareCard({ album, format: 'landscape', seed: id });
-  return new Response(new Uint8Array(card.image), { headers: shareCardHeaders(card) });
+  const poster = await renderPoster({ album, format: 'link', seed: id });
+  return new Response(new Uint8Array(poster.image), { headers: posterHeaders(poster) });
 }

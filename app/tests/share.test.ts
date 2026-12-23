@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   getAbsoluteUrl,
-  getAlbumPortraitShareImagePath,
+  getAlbumPosterPath,
   getAlbumShareFilename,
   getAlbumShareImagePath,
   getAlbumSharePath,
   isShareCancellation,
-  SHARE_IMAGE_SIZES,
   supportsNativeFileShare,
 } from '../src/lib/share';
 
@@ -14,16 +13,15 @@ describe('share URL contract', () => {
   it('normalizes storefronts for the album page and both image paths', () => {
     expect(getAlbumSharePath('123', 'us')).toBe('/album/123?country=US');
     expect(getAlbumShareImagePath('123', 'us')).toBe('/album/123/opengraph-image?country=US');
-    expect(getAlbumPortraitShareImagePath('123', 'us')).toBe('/album/123/share-image?country=US');
-    expect(getAlbumPortraitShareImagePath('123', 'us', {
-      variant: 'palette',
+    expect(getAlbumPosterPath('123', 'us')).toBe('/album/123/share-image?country=US');
+    expect(getAlbumPosterPath('123', 'us', { size: 'story' })).toBe('/album/123/share-image?country=US&size=story');
+    expect(getAlbumPosterPath('123', 'us', {
       style: 'orbital-weave',
     })).toBe('/album/123/share-image?country=US&variant=palette&style=orbital-weave');
   });
 
   it('carries authoritative album context for generated palette artwork', () => {
-    const path = getAlbumPortraitShareImagePath('123', 'ph', {
-      variant: 'palette',
+    const path = getAlbumPosterPath('123', 'ph', {
       style: 'spectrum-code',
       album: {
         title: 'Abbey Road (2019 Mix)',
@@ -46,9 +44,7 @@ describe('share URL contract', () => {
     );
   });
 
-  it('publishes stable dimensions and a filesystem-safe portrait filename', () => {
-    expect(SHARE_IMAGE_SIZES.landscape).toEqual({ width: 1200, height: 630 });
-    expect(SHARE_IMAGE_SIZES.portrait).toEqual({ width: 1080, height: 1350 });
+  it('names files safely for any filesystem', () => {
     expect(getAlbumShareFilename('BALLADS 1 / Deluxe', 'Joji')).toBe(
       'articol-joji-ballads-1-deluxe.jpg',
     );

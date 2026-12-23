@@ -1,6 +1,6 @@
 import { BoundedTtlCache, InflightRequests } from './boundedCache';
 
-// The cover and five art styles, at most 8 MiB each, for five minutes. Store
+// The last six posters, at most 8 MiB each, for five minutes. Store
 // Files, never object URLs: the dialog owns (and revokes) its preview URL.
 const completedPosters = new BoundedTtlCache<File>({ maxEntries: 6, ttlMs: 5 * 60 * 1000 });
 const activePosters = new InflightRequests<File>();

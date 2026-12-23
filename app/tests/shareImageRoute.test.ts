@@ -1,12 +1,20 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { GET } from '../app/album/[id]/share-image/route';
-import { getAlbumPortraitShareImagePath } from '../src/lib/share';
+import { getAlbumPosterPath } from '../src/lib/share';
 
 describe('palette share-image route', () => {
+  it.each([['story', 1080, 1920], ['desktop', 2560, 1440], ['constructor', 1080, 1350]])('reads the size %s', async (size, width, height) => {
+    const response = await GET(
+      new Request(`https://articol.example/album/1/share-image?variant=palette&style=modern-tiles&title=A&artist=B&palette=%23023436&size=${size}`),
+      { params: Promise.resolve({ id: '1' }) },
+    );
+    const metadata = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    expect([metadata.width, metadata.height]).toEqual([width, height]);
+  }, 15000);
+
   it('renders supplied album context merged with the stored visual signature', async () => {
-    const path = getAlbumPortraitShareImagePath('1474815798', 'PH', {
-      variant: 'palette',
+    const path = getAlbumPosterPath('1474815798', 'PH', {
       style: 'spectrum-code',
       album: {
         title: 'Abbey Road (2019 Mix)',

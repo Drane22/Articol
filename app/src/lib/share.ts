@@ -1,10 +1,6 @@
 import { normalizeStorefront } from './storefronts';
 import type { PaletteArtInputColor, PaletteArtStyle } from './paletteArtwork';
-
-export const SHARE_IMAGE_SIZES = {
-  landscape: { width: 1200, height: 630 },
-  portrait: { width: 1080, height: 1350 },
-} as const;
+import type { PosterFormat } from './posterLayout';
 
 interface FileShareNavigator {
   share?: (data?: ShareData) => Promise<void>;
@@ -21,9 +17,12 @@ export function getAlbumShareImagePath(id: string | number, country = 'PH'): str
   return `/album/${encodeURIComponent(String(id))}/opengraph-image?country=${encodeURIComponent(storefront)}`;
 }
 
-export interface PortraitShareOptions {
-  variant?: 'cover' | 'palette';
+export interface PosterPathOptions {
+  /** The shape of the file; a 4:5 post unless given. */
+  size?: PosterFormat;
+  /** Draws this scene; the album cover unless given. */
   style?: PaletteArtStyle;
+  /** Lets a scene be drawn even when the catalog cannot be reached. */
   album?: {
     title: string;
     artistName: string;
@@ -32,14 +31,15 @@ export interface PortraitShareOptions {
   };
 }
 
-export function getAlbumPortraitShareImagePath(
+export function getAlbumPosterPath(
   id: string | number,
   country = 'PH',
-  options?: PortraitShareOptions,
+  options?: PosterPathOptions,
 ): string {
   const storefront = normalizeStorefront(country);
   const params = new URLSearchParams({ country: storefront });
-  if (options?.variant === 'palette' && options.style) {
+  if (options?.size && options.size !== 'post') params.set('size', options.size);
+  if (options?.style) {
     params.set('variant', 'palette');
     params.set('style', options.style);
     if (options.album) {
