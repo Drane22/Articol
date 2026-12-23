@@ -3,8 +3,9 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Search, Loader2, Sparkles, ArrowRight, X } from 'lucide-react';
+import { Search, Loader2, ArrowRight, X } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
+import { CardSkeletonGrid } from '@/components/CardSkeletonGrid';
 import { SurpriseButton } from '@/components/SurpriseButton';
 import { rememberBrowse } from '@/lib/browseReturn';
 import { clearRecentAlbums, useRecentAlbums } from '@/lib/recentAlbums';
@@ -124,7 +125,7 @@ export default function HomePage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2 pt-3" role="group" aria-label="Search by">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]" aria-hidden="true">Search by</span>
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]" aria-hidden="true">Search by</span>
             {SEARCH_SCOPES.map((option) => (
               <button
                 key={option.value}
@@ -150,7 +151,7 @@ export default function HomePage() {
       {hasQuery && (
         <section className="space-y-6 pt-4" aria-busy={isLoading}>
           <div className="flex justify-between items-center gap-3 border-b border-[var(--border-color)] pb-3">
-            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Search Results</h2>
+            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Search results</h2>
             <span className="text-xs font-mono text-[var(--text-muted)]" role="status">
               {isLoading
                 ? 'Searching…'
@@ -159,11 +160,7 @@ export default function HomePage() {
           </div>
 
           {isLoading ? (
-            <div className="recommendation-grid" aria-hidden="true">
-              {Array.from({ length: 6 }, (_, index) => (
-                <div key={index} className="aspect-square bg-[var(--accent-soft)] rounded-2xl animate-pulse" />
-              ))}
-            </div>
+            <CardSkeletonGrid count={6} />
           ) : error ? (
             <div className="text-center py-12 text-[var(--text-muted)] space-y-3">
               <p className="text-sm theme-danger" role="alert">{error}</p>
@@ -189,18 +186,10 @@ export default function HomePage() {
       {/* Featured covers */}
       {!hasQuery && (
         <section className="space-y-8 pt-6">
-          <div className="flex justify-between items-end gap-4 border-b border-[var(--border-color)] pb-4">
-            <div>
-              <div className="flex items-center space-x-1.5 text-xs font-mono uppercase theme-warning mb-1">
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Featured Visual Languages</span>
-              </div>
-              <h2 className="text-2xl font-serif font-medium text-[var(--text-primary)]">
-                Study Artwork &amp; Explore Similar Covers
-              </h2>
-            </div>
+          <div className="flex justify-between items-center gap-4 border-b border-[var(--border-color)] pb-3">
+            <h2 className="text-2xl font-serif font-medium text-[var(--text-primary)]">Featured covers</h2>
             <Link href="/explore" className="min-h-11 shrink-0 text-xs font-mono flex items-center space-x-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
-              <span>View archive</span>
+              <span>Explore all</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
@@ -211,9 +200,7 @@ export default function HomePage() {
               <button type="button" onClick={() => setSpotlightRetry((value) => value + 1)} className="premium-button premium-button--secondary">Try again</button>
             </div>
           ) : spotlight.length === 0 ? (
-            <div className="recommendation-grid" aria-hidden="true">
-              {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-square rounded-2xl bg-[var(--accent-soft)] animate-pulse" />)}
-            </div>
+            <CardSkeletonGrid count={6} />
           ) : (
             <div className="recommendation-grid">
               {spotlight.map((album) => <AlbumCard key={album.itunesCollectionId} album={album} />)}
@@ -226,7 +213,7 @@ export default function HomePage() {
       {!hasQuery && recentAlbums.length > 0 && (
         <section className="space-y-6">
           <div className="flex justify-between items-center gap-4 border-b border-[var(--border-color)] pb-3">
-            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Recently Viewed</h2>
+            <h2 className="text-xl font-serif font-medium text-[var(--text-primary)]">Recently viewed</h2>
             <button type="button" onClick={() => clearRecentAlbums()} className="min-h-11 px-2 text-xs font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
               Clear
             </button>
