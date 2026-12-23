@@ -10,36 +10,16 @@ import {
 import type { VisualFeatures } from './types';
 
 export const PALETTE_ART_STYLES = [
-  {
-    id: 'chromatic-bloom',
-    label: 'Succulent Bloom',
-    description: 'A rosette of petals grown from the cover palette',
-    formula: 'Coverage sets how many petals each color gets, chroma their fullness, and accents open at the heart.',
-  },
-  {
-    id: 'palette-dna',
-    label: 'Cover Genome',
-    description: 'The palette strung as beads on a double helix',
-    formula: 'Coverage sets each color\'s run of beads, contrast the width of the helix, and detail its turns.',
-  },
-  {
-    id: 'chord-map',
-    label: 'Chord Loom',
-    description: 'Album colors woven into a twill cloth',
-    formula: 'Coverage sets how many threads each color gets, and edge detail the density of the weave.',
-  },
-  {
-    id: 'spectrum-code',
-    label: 'Cover Pulse',
-    description: 'Stacked ridgelines shaped by the cover',
-    formula: 'Coverage sets the color bands, contrast the height of the ridges, and the focal point where they peak.',
-  },
-  {
-    id: 'orbital-weave',
-    label: 'Record Atlas',
-    description: 'A planet ringed like the grooves of a record',
-    formula: 'The most vivid color forms the planet; coverage sets the width of each ring and the size of the moons.',
-  },
+  { id: 'chromatic-bloom', label: 'Succulent Bloom', description: 'A garden of rosettes, one of them in full bloom' },
+  { id: 'color-pressing', label: 'Color Pressing', description: 'A splattered record with light across its grooves' },
+  { id: 'orbital-weave', label: 'Record Atlas', description: 'A ringed planet adrift in a nebula' },
+  { id: 'golden-hour', label: 'Golden Hour', description: 'Dunes to the horizon under a low sun' },
+  { id: 'wave-scales', label: 'Wave Scales', description: 'A woodblock sea beneath a great disc' },
+  { id: 'ink-marble', label: 'Ink Marble', description: 'Inks dropped on water and pulled by the current' },
+  { id: 'spectrum-code', label: 'Cover Pulse', description: 'Ridgelines at night with the moon behind them' },
+  { id: 'halftone-moon', label: 'Halftone Moon', description: 'A cratered moon and its halos, printed in dots' },
+  { id: 'modern-tiles', label: 'Modern Tiles', description: 'A wall of mid-century printed tiles' },
+  { id: 'chord-map', label: 'Chord Loom', description: 'The album woven as a tartan, falling in folds' },
 ] as const;
 
 export type PaletteArtStyle = (typeof PALETTE_ART_STYLES)[number]['id'];
@@ -131,6 +111,7 @@ const LEGACY_STYLE_MAP: Record<string, PaletteArtStyle> = {
   'cut-paper-drift': 'chord-map',
   'moire-pulse': 'spectrum-code',
   'ink-bloom': 'chromatic-bloom',
+  'palette-dna': 'chromatic-bloom',
 };
 
 function clamp(value: number, min = 0, max = 1): number {
@@ -168,18 +149,6 @@ export function parsePaletteArtStyle(value: string | null | undefined): PaletteA
 
 export function isPaletteArtStyle(value: string | null | undefined): value is PaletteArtStyle {
   return PALETTE_ART_STYLES.some((style) => style.id === value);
-}
-
-export function getPaletteArtStyleLabel(style: PaletteArtStyle): string {
-  return PALETTE_ART_STYLES.find((option) => option.id === style)?.label || 'Palette art';
-}
-
-export function getPaletteArtStyleDescription(style: PaletteArtStyle): string {
-  return PALETTE_ART_STYLES.find((option) => option.id === style)?.description || 'Generative palette art';
-}
-
-export function getPaletteArtStyleFormula(style: PaletteArtStyle): string {
-  return PALETTE_ART_STYLES.find((option) => option.id === style)?.formula || 'Album palette data-to-form mapping';
 }
 
 /**

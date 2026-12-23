@@ -12,22 +12,12 @@ import {
 } from '../src/lib/paletteArtwork';
 
 describe('palette artwork contract and model', () => {
-  it('exposes all five procedural styles with honest descriptions', () => {
-    expect(PALETTE_ART_STYLES.map((style) => style.id)).toEqual([
-      'chromatic-bloom',
-      'palette-dna',
-      'chord-map',
-      'spectrum-code',
-      'orbital-weave',
-    ]);
-    expect(PALETTE_ART_STYLES.every((s) => s.description && s.formula)).toBe(true);
-    expect(PALETTE_ART_STYLES.map((style) => style.label)).toEqual([
-      'Succulent Bloom',
-      'Cover Genome',
-      'Chord Loom',
-      'Cover Pulse',
-      'Record Atlas',
-    ]);
+  it('lists ten described designs with unique names', () => {
+    expect(PALETTE_ART_STYLES).toHaveLength(10);
+    expect(new Set(PALETTE_ART_STYLES.map((style) => style.id)).size).toBe(10);
+    expect(new Set(PALETTE_ART_STYLES.map((style) => style.label)).size).toBe(10);
+    expect(PALETTE_ART_STYLES.every((style) => style.description)).toBe(true);
+    expect(isPaletteArtStyle('palette-dna')).toBe(false);
   });
 
   it('preserves up to ten valid palette colors', () => {
@@ -60,7 +50,7 @@ describe('palette artwork contract and model', () => {
   it('keeps legacy share URLs working while selecting current styles', () => {
     expect(parsePaletteArtStyle('spectral-field')).toBe('chromatic-bloom');
     expect(parsePaletteArtStyle('orbit-atlas')).toBe('orbital-weave');
-    expect(parsePaletteArtStyle('palette-dna')).toBe('palette-dna');
+    expect(parsePaletteArtStyle('palette-dna')).toBe('chromatic-bloom');
     expect(parsePaletteArtStyle('unknown-style')).toBeUndefined();
   });
 
@@ -82,7 +72,7 @@ describe('palette artwork contract and model', () => {
 
   it('calculates display colors with guaranteed contrast against dark backgrounds', () => {
     const darkInputs = ['#020b14', '#05180f', '#121212', '#202020'];
-    const model = buildPaletteArtModel(darkInputs, 'dark-album', 'palette-dna');
+    const model = buildPaletteArtModel(darkInputs, 'dark-album', 'orbital-weave');
 
     // Display colors should have elevated lightness for visibility
     for (const color of model.colors) {

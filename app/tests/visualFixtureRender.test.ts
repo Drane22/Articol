@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { PALETTE_ART_STYLES, type PaletteArtStyle } from '../src/lib/paletteArtwork';
-import { renderPaletteArtSvg } from '../src/lib/renderPaletteArt';
+import { buildPaletteArtModel, PALETTE_ART_STYLES } from '../src/lib/paletteArtwork';
+import { drawPosterScene } from '../src/lib/posterScenes';
 
 const TEST_FIXTURES = [
   {
@@ -67,23 +67,28 @@ const TEST_FIXTURES = [
   },
 ];
 
-describe('Visual Fixture Render Validation (All 8 Fixtures x 5 Styles)', () => {
-  for (const fixture of TEST_FIXTURES) {
-    describe(`Fixture: ${fixture.name}`, () => {
-      it.each(PALETTE_ART_STYLES)('successfully renders and rasters $id through Sharp', async ({ id }) => {
-        const svg = renderPaletteArtSvg({
-          colors: fixture.palette,
-          artStyle: id as PaletteArtStyle,
-          seed: `fixture-${fixture.name}`,
-          size: 400,
-        });
-        const { info, data } = await sharp(Buffer.from(svg)).raw().toBuffer({ resolveWithObject: true });
-        let painted = 0;
-        for (let offset = 3; offset < data.length; offset += info.channels) if (data[offset] > 200) painted += 1;
+/** An upright and a wide sheet, as posterLayout.ts places them. */
+const FRAMES = [
+  { w: 1080, h: 1350, cx: 540, cy: 540, r: 500 },
+  { w: 1920, h: 1080, cx: 1267, cy: 540, r: 497 },
+];
 
-        expect([info.width, info.height]).toEqual([400, 400]);
-        expect(painted / (400 * 400)).toBeGreaterThan(0.08);
-      }, 15000);
-    });
-  }
+describe.each(TEST_FIXTURES)('poster scenes with the palette $name', ({ name, palette }) => {
+  it.each(PALETTE_ART_STYLES)('$id covers the whole sheet and has something to see', async ({ id }) => {
+    const model = buildPaletteArtModel(palette, name, id);
+    for (const frame of FRAMES) {
+      const body = drawPosterScene(id, model, frame);
+      expect(body).not.toMatch(/NaN|undefined|Infinity/);
+      expect(drawPosterScene(id, model, frame)).toBe(body);
+      const { data, info } = await sharp(Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${frame.w / 4}" height="${frame.h / 4}" viewBox="0 0 ${frame.w} ${frame.h}">${body}</svg>`,
+      ), { unlimited: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      let bare = 0;
+      for (let offset = 3; offset < data.length; offset += info.channels) if (data[offset] < 250) bare += 1;
+      // Rounding can leave the last row or column half covered.
+      expect(bare / (info.width * info.height)).toBeLessThan(0.01);
+      const { channels } = await sharp(data, { raw: info }).removeAlpha().greyscale().stats();
+      expect(channels[0].stdev).toBeGreaterThan(8);
+    }
+  }, 15_000);
 });
