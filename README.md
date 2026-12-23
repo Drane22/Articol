@@ -26,16 +26,20 @@ The catalog is fixed: an offline pipeline selects well-known albums (about 10% O
 Recommendations are precomputed for every catalog album, 18 per mode.
 
 ### 🖼️ Generative Palette Art & Share Studio
-- **Generative Palette Editions**: Transform album color palettes into algorithmic visual art across 5 distinct styles:
-  - **Succulent Bloom**: A rosette of petals on the golden angle, with the rarest colors at its heart.
-  - **Cover Genome**: The palette strung as beads on a double helix.
-  - **Chord Loom**: A twill cloth whose threads follow each color's coverage.
-  - **Cover Pulse**: Stacked ridgelines whose height follows the cover's contrast.
-  - **Record Atlas**: A planet ringed like the grooves of a record, with a band per color.
-- **Dual Format Output**:
-  - **Portrait Card** (1080 × 1350, 4:5): Optimized for Instagram and mobile image sharing with native Web Share API support and local download fallback.
-  - **Social Link Preview** (1200 × 630): Open Graph and Twitter-compatible cards with the cover and its palette.
-- **Fast by design**: `sharp` draws the cards (`src/lib/shareCard.tsx`), and `next/og` sets only the text. The CDN keeps each finished card for a week, and the share dialog shows a live preview until the file arrives.
+- **Poster designs**: The album cover edge to edge, or one of ten scenes drawn from its colors:
+  - **Succulent Bloom**: A garden of rosettes, one of them in full bloom.
+  - **Color Pressing**: A splattered record with light across its grooves.
+  - **Record Atlas**: A ringed planet adrift in a nebula.
+  - **Golden Hour**: Dunes to the horizon under a low sun.
+  - **Wave Scales**: A woodblock sea beneath a great disc.
+  - **Ink Marble**: Inks dropped on water and pulled by the current.
+  - **Cover Pulse**: Ridgelines at night with the moon behind them.
+  - **Halftone Moon**: A cratered moon and its halos, printed in dots.
+  - **Modern Tiles**: A wall of mid-century printed tiles.
+  - **Chord Loom**: The album woven as a tartan, falling in folds.
+- **Four sizes to keep**: Post (1080 × 1350), phone wallpaper or story (1080 × 1920), print (2400 × 3000, 8 × 10 inches at 300 dpi) and desktop wallpaper (2560 × 1440). Each scene recomposes itself for the shape.
+- **Social link preview** (1200 × 630): The cover beside its title.
+- **How it works**: `src/lib/posterScenes.ts` draws the scenes as SVG, `src/lib/posterLayout.ts` fits the type, and `src/lib/poster.tsx` rasterises them with `sharp`; `next/og` sets only the text. The CDN keeps each finished poster for a week.
 
 ### 🌐 Catalog Search & Explore
 - **Catalog Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both. Store links follow the selected country storefront (`PH` default).
@@ -187,7 +191,7 @@ Because the catalog only changes on a reload, API responses are cached by the CD
 | `/api/lenses` | `GET` | Visible lenses with member counts and preview covers |
 | `/api/random` | `GET` | The id of one random catalog album (never cached) |
 | `/api/proxy-image` | `GET` | Image proxy for CORS-safe canvas work (Apple and Deezer CDNs) |
-| `/album/{id}/share-image` | `GET` | Portrait card (1080x1350 JPEG) with the cover, or palette art with `?variant=palette&style=` |
+| `/album/{id}/share-image` | `GET` | Poster (JPEG) with the cover, or a scene with `?variant=palette&style=`. `?size=` takes `post` (default), `story`, `print`, `desktop` or `thumb` |
 | `/album/{id}/opengraph-image` | `GET` | Link preview card (1200x630 JPEG) |
 | `/sitemap.xml`, `/robots.txt` | `GET` | Every album page for search engines, rebuilt daily |
 
