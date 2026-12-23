@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { EXPLORE_COLORS } from '@/lib/exploreColors';
 
 interface ColorSpectrumSliderProps {
@@ -17,9 +17,19 @@ export const ColorSpectrumSlider: React.FC<ColorSpectrumSliderProps> = ({
   onColorSelect,
   selectedColor,
 }) => {
+  // On a phone the row is wider than the screen: show the chosen color.
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!row || !chip) return;
+    const offset = chip.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += offset - (row.clientWidth - chip.clientWidth) / 2;
+  }, [selectedColor]);
+
   return (
-    <div className="w-full space-y-2">
-      <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
+    <div className="w-full">
+      <div className="flex min-h-11 justify-between items-center text-xs font-mono text-[var(--text-muted)]">
         <span>Color Spectrum Filter</span>
         {selectedColor && (
           <button
@@ -32,7 +42,7 @@ export const ColorSpectrumSlider: React.FC<ColorSpectrumSliderProps> = ({
         )}
       </div>
 
-      <div className="flex items-center space-x-2 -mx-1 overflow-x-auto px-1 py-1.5 scrollbar-none" role="group" aria-label="Colour">
+      <div ref={rowRef} className="flex items-center space-x-2 -mx-4 overflow-x-auto px-4 py-1.5 scrollbar-none sm:-mx-1 sm:px-1" role="group" aria-label="Color">
         {SPECTRUM_COLORS.map((c, idx) => {
           const isSelected = selectedColor === c.hex;
           return (

@@ -52,10 +52,10 @@ function FilterChips({ label, options, selected, onSelect }: FilterChipsProps) {
             type="button"
             aria-pressed={isSelected}
             onClick={() => onSelect(isSelected ? null : option.value)}
-            className={`min-h-10 px-3 py-1 rounded-full text-xs font-mono transition-colors ${
+            className={`min-h-10 px-[11px] py-1 rounded-full border text-xs font-mono transition-colors ${
               isSelected
-                ? 'theme-info-fill font-medium'
-                : 'bg-[var(--tag-bg)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'border-[var(--text-primary)] bg-[var(--accent-soft)] font-semibold text-[var(--text-primary)]'
+                : 'border-transparent bg-[var(--tag-bg)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             {option.label}
@@ -238,7 +238,7 @@ function ExploreView() {
           Explore Visual Language
         </h1>
         <p className="text-sm text-[var(--text-muted)] max-w-2xl">
-          Browse the catalog through curated visual lenses, dominant colour, genre and decade. Combine them to narrow the archive.
+          Browse the catalog through curated visual lenses, dominant color, genre and decade. Combine them to narrow the archive.
         </p>
         <SurpriseButton />
       </div>
@@ -303,7 +303,7 @@ function ExploreView() {
         )}
       </section>
 
-      {/* Colour */}
+      {/* Color */}
       <ColorSpectrumSlider
         selectedColor={activeColor?.hex ?? null}
         onColorSelect={(hex) => setParams({ color: findExploreColor(hex)?.id ?? null })}

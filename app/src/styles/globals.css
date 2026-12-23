@@ -1759,6 +1759,15 @@
 
 .curated-collections__rail { position: relative; }
 
+/* On phones the cards run off the edge of the screen, not of the text. */
+@media (max-width: 639px) {
+  .curated-collections__rail {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    scroll-padding-inline: 1rem;
+  }
+}
+
 /* Lens card: a strip of the lens's first covers above its copy. */
 .lens-card {
   position: relative;
