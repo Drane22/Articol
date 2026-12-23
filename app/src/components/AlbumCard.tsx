@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Info, ArrowRight, Bookmark, Check, Copy } from 'lucide-react';
 import { SearchMode, SimilarityResult } from '../lib/types';
 import { SavedAlbum, toggleSavedAlbum, useSavedAlbums } from '../lib/savedAlbums';
+import { copyText } from '../lib/clipboard';
 import { CoverArtwork } from './CoverArtwork';
 
 interface AlbumCardProps {
@@ -23,7 +23,6 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   onWhyMatchClick,
   showExploreButton = true,
 }) => {
-  const router = useRouter();
   const savedAlbums = useSavedAlbums();
   const isSaved = savedAlbums.some((item) => item.itunesCollectionId === album.itunesCollectionId);
   const [copiedPalette, setCopiedPalette] = useState(false);
@@ -37,24 +36,16 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
     toggleSavedAlbum(album);
   };
 
-  const handleExplore = (event: React.MouseEvent) => {
-    event.preventDefault();
-    router.push(`/album/${album.itunesCollectionId}`);
-  };
+  useEffect(() => {
+    if (!copiedPalette) return;
+    const timer = window.setTimeout(() => setCopiedPalette(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedPalette]);
 
   const handleCopyPalette = async (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!album.dominantPalette?.length) return;
-    const hexes = album.dominantPalette.map((c) => c.hex).join(', ');
-    try {
-      if (!navigator.clipboard?.writeText) return;
-      await navigator.clipboard.writeText(hexes);
-      setCopiedPalette(true);
-      window.setTimeout(() => setCopiedPalette(false), 2000);
-    } catch (error) {
-      console.warn('Palette copy failed:', error);
-    }
+    if (await copyText(album.dominantPalette.map((color) => color.hex).join(', '))) setCopiedPalette(true);
   };
 
   return (
@@ -100,13 +91,13 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
             href={`/album/${album.itunesCollectionId}`}
             className="block hover:text-[var(--accent-info)] transition-colors"
           >
-            <h4 className="text-sm font-serif font-semibold truncate leading-tight text-[var(--text-primary)]">
+            <h3 className="text-sm font-serif font-semibold truncate leading-tight text-[var(--text-primary)]" title={album.title}>
               {album.title}
-            </h4>
+            </h3>
           </Link>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">{album.artistName}</p>
-          <p className="text-[10px] uppercase font-mono tracking-wider text-[var(--text-muted)] mt-2">
-            {album.genre} · {album.releaseYear}
+          <p className="truncate text-[10px] uppercase font-mono tracking-wider text-[var(--text-muted)] mt-2">
+            {[album.genre, album.releaseYear || ''].filter(Boolean).join(' · ')}
           </p>
         </div>
 
@@ -138,7 +129,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
 
         <div className="card-footer border-t border-[var(--border-color)]/30 pt-3">
           {album.dominantPalette?.length ? (
-            <div className="card-palette" aria-label="Extracted cover palette">
+            <div className="card-palette" role="group" aria-label="Extracted cover palette">
               <div className="card-palette__swatches">
                 {album.dominantPalette.slice(0, 5).map((color, index) => (
                   <span
@@ -154,7 +145,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
               onClick={(event) => void handleCopyPalette(event)}
                 className="card-icon-button card-icon-button--light"
                 title={copiedPalette ? 'Copied HEX codes!' : 'Copy palette HEX codes'}
-                aria-label="Copy palette HEX codes"
+                aria-label={copiedPalette ? 'Palette copied' : 'Copy palette HEX codes'}
               >
                 {copiedPalette ? (
                   <Check className="h-3.5 w-3.5 theme-success" />
@@ -168,14 +159,14 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
           )}
 
           {showExploreButton && (
-            <button
-              type="button"
-              onClick={handleExplore}
+            <Link
+              href={`/album/${album.itunesCollectionId}`}
               className="card-view-button"
+              aria-label={`View ${album.title}`}
             >
               <span>View</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
           )}
         </div>
       </div>

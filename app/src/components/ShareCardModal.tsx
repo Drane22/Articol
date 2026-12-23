@@ -93,7 +93,8 @@ function downloadFile(file: File) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+  // Some browsers start the download after this tick; keep the URL alive for it.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
 function SharePreviewLoadingWaves({
@@ -257,6 +258,8 @@ export function ShareCardModal({
       });
 
     return () => controller.abort();
+    // requestedSelectionKey already covers the variant and style.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedAssetUrl, requestedFilename, requestedSelectionKey, retryNonce]);
 
   useEffect(() => {

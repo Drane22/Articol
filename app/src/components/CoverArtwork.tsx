@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ImageOff, RotateCw } from 'lucide-react';
 import { getArtworkSources } from '@/lib/artworkSources';
 
@@ -28,15 +28,18 @@ export function CoverArtwork({ src, alt, sizes, priority = false, className = ''
     });
   };
 
-  const handleRetry = () => {
+  const handleRetry = (event: React.MouseEvent) => {
+    // The fallback can sit inside a card's link.
+    event.preventDefault();
+    event.stopPropagation();
     setMode('proxy');
     setAttempt((v) => v + 1);
   };
 
   if (!src || mode === 'failed') {
     return (
-      <div className="cover-artwork-fallback" role="img" aria-label={`${alt} artwork unavailable`}>
-        <ImageOff className="w-6 h-6" />
+      <div className="cover-artwork-fallback">
+        <ImageOff className="w-6 h-6" aria-hidden="true" />
         <span>Cover unavailable</span>
         {src && (
           <button type="button" onClick={handleRetry} className="cover-retry">
