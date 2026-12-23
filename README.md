@@ -39,8 +39,11 @@ Recommendations are precomputed for every catalog album, 18 per mode.
 ### 🌐 Catalog Search & Explore
 - **Catalog Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both. Store links follow the selected country storefront (`PH` default).
 - **Curated Visual Lenses**: 15 lenses scored offline by CLIP, such as *Quiet Minimalism*, *Analog Grain*, *Stage & Spotlight*, *Open Landscapes*, and *Flora & Fauna*. Each card previews its first covers and member count.
-- **Explore Filters**: A lens combines with the color spectrum slider and a decade filter. The selection lives in the URL (`/explore?lens=analog-grain&decade=1970`), so it can be shared.
-- **Saved References**: Client-side saved albums archive stored in `localStorage`.
+- **Explore Filters**: A lens combines with the color spectrum slider, a genre family (including OPM), a tone (warm, cool, dark, light) and a decade. The selection lives in the URL (`/explore?lens=analog-grain&decade=1970`), so it can be shared. Home searches do too (`/?q=radiohead`).
+- **Surprise Me**: Opens a random album from the catalog.
+- **Saved References**: Saved albums live in `localStorage`, with search, sorting, and JSON export and import. The home page also lists the albums last viewed in the browser.
+- **Palette Copy**: An album's palette copies as HEX, CSS custom properties, or JSON.
+- **Keyboard**: `/` opens search from any page; the arrow keys and Enter pick a result.
 
 ---
 
@@ -131,7 +134,9 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### 4. Run Tests
 ```bash
-npm test
+npm test           # Vitest
+npm run typecheck  # TypeScript
+npm run lint       # oxlint
 ```
 
 ---
@@ -177,11 +182,13 @@ Because the catalog only changes on a reload, API responses are cached by the CD
 | `/api/search` | `GET` | Catalog search (`?q={query}&scope=all\|title\|artist&limit={limit}`) |
 | `/api/albums/{id}` | `GET` | One catalog album (`?country={storefront}`); 404 outside the catalog |
 | `/api/albums/{id}/similar` | `GET` | Precomputed recommendations in all three modes (`?mode=art_style\|balanced\|music_relation&limit={≤18}`) |
-| `/api/discover` | `GET` | Explore page (`?lens=&color=&decade=&limit=&offset=`), or `?featured=true` for six random popular covers |
+| `/api/discover` | `GET` | Explore page (`?lens=&color=&genre=&filter=&decade=&limit=&offset=`), or `?featured=true` for six random popular covers |
 | `/api/lenses` | `GET` | Visible lenses with member counts and preview covers |
+| `/api/random` | `GET` | The id of one random catalog album (never cached) |
 | `/api/proxy-image` | `GET` | Image proxy for CORS-safe canvas work (Apple and Deezer CDNs) |
 | `/album/{id}/share-image` | `GET` | Dynamic portrait card (1080x1350) and generative palette art endpoint |
 | `/album/{id}/opengraph-image` | `GET` | Open Graph social card preview (1200x630) |
+| `/sitemap.xml`, `/robots.txt` | `GET` | Every album page for search engines, rebuilt daily |
 
 Album ids are iTunes collection ids, or negative Deezer ids for albums iTunes does not carry.
 
