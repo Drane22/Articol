@@ -7,7 +7,7 @@
 // matches under the app's `matchesColorFilter`.
 //
 // Resumable: a cover is re-extracted only when its file hash or the
-// extractor version changes. Writes `colors.html` for QA.
+// extractor version changes, or its last analysis failed. Writes `colors.html` for QA.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,10 +79,10 @@ async function analyse(album, plan, app) {
 export async function features(store, plan) {
   const app = await loadAppModules();
   const catalog = finalCatalog(store, plan).all;
-  const known = new Map(store.all('SELECT deezer_id, artwork_sha256, version FROM features').map((row) => [row.deezer_id, row]));
+  const known = new Map(store.all('SELECT deezer_id, artwork_sha256, version, reliable FROM features').map((row) => [row.deezer_id, row]));
   const pending = catalog.filter((album) => {
     const row = known.get(album.deezer_id);
-    return !row || row.artwork_sha256 !== album.artwork_sha256 || row.version !== app.version;
+    return !row || !row.reliable || row.artwork_sha256 !== album.artwork_sha256 || row.version !== app.version;
   });
   log(`${catalog.length} albums in catalog, ${pending.length} to analyse (extractor ${app.version}).`);
 
