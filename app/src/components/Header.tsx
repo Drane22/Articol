@@ -184,7 +184,7 @@ export const Header: React.FC = () => {
           <span className="wordmark-articol text-xl sm:text-2xl font-serif text-[var(--text-primary)] group-hover:opacity-80 transition-opacity">
             articol
           </span>
-          <span className="hidden sm:inline text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
+          <span className="hidden sm:inline text-[11px] uppercase tracking-widest px-1.5 py-0.5 rounded border border-[var(--border-color)] text-[var(--text-muted)] font-mono">
             archival
           </span>
         </Link>
@@ -242,7 +242,7 @@ export const Header: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-color)] px-3 py-2" role="group" aria-label="Search by">
-                  <span className="mr-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Search by</span>
+                  <span className="mr-1 text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">Search by</span>
                   {SEARCH_SCOPES.map((scope) => (
                     <button
                       key={scope.value}

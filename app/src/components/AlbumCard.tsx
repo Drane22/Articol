@@ -25,7 +25,6 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   const isSaved = savedAlbums.some((item) => item.itunesCollectionId === album.itunesCollectionId);
   const [copiedPalette, setCopiedPalette] = useState(false);
   const matchPercentage = similarity ? Math.round(similarity.finalScore * 100) : null;
-  const confidencePercentage = similarity ? Math.round(similarity.finalConfidence * 100) : null;
   const scoreLabel = mode === 'music_relation' ? 'music relation' : 'visual match';
 
   const toggleSave = (event: React.MouseEvent) => {
@@ -63,8 +62,8 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
         </Link>
 
         {matchPercentage !== null && (
-          <span className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] truncate rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-mono text-white">
-            {matchPercentage}% {scoreLabel}{confidencePercentage !== null && <span className="text-white/60"> · {confidencePercentage}% confidence</span>}
+          <span className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)] truncate rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-mono text-white">
+            {matchPercentage}% {mode === 'music_relation' ? 'relation' : 'match'}
           </span>
         )}
 
@@ -94,7 +93,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
             </h3>
           </Link>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">{album.artistName}</p>
-          <p className="truncate text-[10px] uppercase font-mono tracking-wider text-[var(--text-muted)] mt-2">
+          <p className="truncate text-[11px] uppercase font-mono tracking-wide text-[var(--text-muted)] mt-2">
             {[album.genre, album.releaseYear || ''].filter(Boolean).join(' · ')}
           </p>
         </div>
@@ -104,7 +103,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
             {similarity.matchReasons.slice(0, 2).map((reason, index) => (
               <span
                 key={index}
-                className="text-[10px] px-2 py-0.5 rounded bg-[var(--tag-bg)] text-[var(--text-muted)] font-mono truncate max-w-full"
+                className="text-[11px] leading-snug px-2 py-1 rounded bg-[var(--tag-bg)] text-[var(--text-muted)]"
               >
                 {reason.label}
               </span>
@@ -132,7 +131,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
                 {album.dominantPalette.slice(0, 5).map((color, index) => (
                   <span
                     key={index}
-                    className="h-4 w-4 rounded-full ring-1 ring-[var(--bg-card)]"
+                    className="rounded-full border theme-swatch-border"
                     style={{ backgroundColor: color.hex }}
                     title={color.hex}
                   />

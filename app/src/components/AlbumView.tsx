@@ -261,7 +261,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                         aria-label={`Copy ${p.hex}`}
                         onClick={() => void copyPalette(p.hex, p.hex)}
                       />
-                      <span className="text-[10px] font-mono text-[var(--text-muted)] hidden sm:inline">
+                      <span className="text-[11px] font-mono text-[var(--text-muted)] hidden sm:inline">
                         {p.hex}
                       </span>
                     </div>
@@ -275,7 +275,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                           type="button"
                           aria-pressed={paletteFormat === format.id}
                           onClick={() => setPaletteFormat(format.id)}
-                          className={`min-h-10 rounded-full px-2.5 text-[10px] font-mono transition-colors ${paletteFormat === format.id ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
+                          className={`min-h-10 rounded-full px-2.5 text-[11px] font-mono transition-colors ${paletteFormat === format.id ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}
                         >
                           {format.label}
                         </button>

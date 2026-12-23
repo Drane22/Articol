@@ -157,7 +157,7 @@
 .eyebrow-label {
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.16em;
   line-height: 1.2;
@@ -249,11 +249,15 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.375rem;
-  overflow: hidden;
+  flex: 1 1 auto;
+  gap: 0.3rem;
 }
 
-.card-palette__swatches > span { flex: 0 0 auto; }
+.card-palette__swatches > span {
+  /* Shrink together on narrow cards instead of cutting off the last one. */
+  flex: 0 1 1rem;
+  aspect-ratio: 1;
+}
 
 .premium-button {
   display: inline-flex;
@@ -421,7 +425,7 @@
   margin-bottom: 0.55rem;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.58rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -450,7 +454,7 @@
   border-radius: 999px;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.58rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.08em;
 }
 
@@ -515,7 +519,7 @@
 .why-match-story__chapters span {
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.54rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -575,7 +579,7 @@
   gap: 0.75rem;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.64rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -620,7 +624,7 @@
   gap: 0.45rem;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.62rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.15em;
   text-transform: uppercase;
@@ -651,7 +655,7 @@
   margin-bottom: 0.55rem;
   color: var(--text-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.56rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
@@ -721,7 +725,7 @@
   border: 1px solid var(--border-color);
   border-radius: 999px;
   color: var(--text-muted);
-  font-size: 0.66rem;
+  font-size: 0.6875rem;
 }
 
 @media (min-width: 641px) {
@@ -1147,7 +1151,7 @@
 
   .why-match-comparison__label {
     margin-bottom: 0.45rem;
-    font-size: 0.5rem;
+    font-size: 0.6875rem;
     letter-spacing: 0.1em;
   }
 
@@ -1155,7 +1159,7 @@
     margin-top: clamp(3.5rem, 18vw, 5rem);
     width: 1.7rem;
     height: 1.7rem;
-    font-size: 0.5rem;
+    font-size: 0.6875rem;
   }
 
   .why-match-comparison__meta p:first-child {
@@ -1218,7 +1222,7 @@
   }
 
   .why-match-evidence__heading {
-    font-size: 0.56rem;
+    font-size: 0.6875rem;
   }
 
   .why-match-evidence__palettes {
@@ -1227,7 +1231,7 @@
   }
 
   .why-match-evidence__qualities span {
-    font-size: 0.6rem;
+    font-size: 0.6875rem;
   }
 
   @starting-style {
@@ -1451,7 +1455,7 @@
 .loading-card {
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: 0.75rem;
+  border-radius: 1rem;
   background: var(--bg-card);
   animation: loading-card-breathe 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
 }
@@ -1464,6 +1468,8 @@
 .loading-card__copy {
   display: grid;
   gap: 0.45rem;
+  align-content: start;
+  min-height: 8.75rem;
   padding: 0.8rem;
 }
 
@@ -1513,14 +1519,20 @@
   gap: 1rem;
 }
 
-.curated-collections__eyebrow,
-.curated-collections__hint {
+.curated-collections__eyebrow {
   color: var(--text-muted);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.64rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.14em;
   line-height: 1.2;
   text-transform: uppercase;
+}
+
+.curated-collections__arrows { display: none; }
+
+/* Touch screens swipe; a mouse needs something to press. */
+@media (hover: hover) and (pointer: fine) {
+  .curated-collections__arrows { display: flex; gap: 0.25rem; }
 }
 
 .curated-collections__heading h2 {
@@ -1604,7 +1616,7 @@
 .lens-card__eyebrow {
   color: color-mix(in srgb, var(--collection-accent) 70%, var(--text-muted));
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.6rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.14em;
   line-height: 1.2;
   text-transform: uppercase;
@@ -1612,7 +1624,7 @@
 
 .lens-card__title { font-family: var(--font-serif, Georgia, serif); font-size: 1.12rem; letter-spacing: -0.02em; line-height: 1.15; }
 .lens-card__description { color: var(--text-muted); font-size: 0.72rem; line-height: 1.45; }
-.lens-card__count { color: var(--text-muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.6rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.lens-card__count { color: var(--text-muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.6875rem; letter-spacing: 0.06em; text-transform: uppercase; }
 
 @media (min-width: 768px) {
   .lens-card { flex-basis: 15.5rem; }
