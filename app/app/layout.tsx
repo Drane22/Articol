@@ -58,7 +58,7 @@ export default function RootLayout({
         <Header />
         <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 outline-none">{children}</main>
         <footer className="border-t border-[var(--border-color)] py-8 text-center text-xs text-[var(--text-muted)]">
-          <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center space-y-2 sm:space-y-0 font-mono">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row justify-between items-center space-y-2 sm:space-y-0 font-mono">
             <span>articol © {new Date().getFullYear()} — Visual Album Discovery</span>
             <span>Data from Deezer, MusicBrainz, ListenBrainz &amp; iTunes</span>
             <span className="text-[var(--accent-info)]">Built by Drane</span>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bookmark, Disc, Download, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowRight, Bookmark, Disc, Download, Search, Trash2, Upload } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
 import { rememberBrowse } from '@/lib/browseReturn';
 import { arrangeSavedAlbums, clearSavedAlbums, exportSavedAlbums, importSavedAlbums, useSavedAlbums, type SavedSort } from '@/lib/savedAlbums';
@@ -101,18 +101,15 @@ export default function SavedPage() {
 
       {/* Content */}
       {savedAlbums.length === 0 ? (
-        <div className="text-center py-24 space-y-4 border border-dashed border-[var(--border-color)] rounded-xl">
+        <div className="text-center px-6 py-16 sm:py-24 space-y-4 border border-dashed border-[var(--border-color)] rounded-xl">
           <Disc className="w-12 h-12 text-[var(--text-muted)] mx-auto opacity-40" />
           <h2 className="text-lg font-serif text-[var(--text-primary)]">No saved covers yet</h2>
-          <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto">
-            Click the bookmark icon on any album card while searching or exploring to build your personal reference archive.
+          <p className="text-sm text-[var(--text-muted)] max-w-sm mx-auto">
+            Tap the bookmark on any cover and it will be kept here.
           </p>
-          <Link
-            href="/"
-            className="inline-flex items-center space-x-1.5 text-xs font-mono border border-[var(--border-color)] px-4 py-2 rounded-lg hover:bg-[var(--accent-soft)] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Explore records</span>
+          <Link href="/explore" className="premium-button premium-button--secondary">
+            <span>Explore covers</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </div>
       ) : (
