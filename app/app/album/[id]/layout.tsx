@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { normalizeStorefront } from '@/lib/storefronts';
 import { getCatalogAlbum } from '@/lib/db';
 import { parseCatalogId } from '@/lib/catalogApi';
+import { SITE_URL } from '@/lib/site';
 import { getAbsoluteUrl, getAlbumShareImagePath, getAlbumSharePath } from '@/lib/share';
 
 export async function generateMetadata({
@@ -29,12 +30,13 @@ export async function generateMetadata({
   }
 
   const pageTitle = `${title} — ${artist}`;
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://articol-lime.vercel.app';
-  const imageUrl = getAbsoluteUrl(getAlbumShareImagePath(id, country), siteUrl);
-  const pageUrl = getAbsoluteUrl(getAlbumSharePath(id, country), siteUrl);
+  const imageUrl = getAbsoluteUrl(getAlbumShareImagePath(id, country), SITE_URL);
+  const pageUrl = getAbsoluteUrl(getAlbumSharePath(id, country), SITE_URL);
 
   return {
     title: pageTitle,
+    // Shared links carry ?country=, so name one canonical address.
+    alternates: { canonical: `/album/${encodeURIComponent(id)}` },
     description: `Study the artwork for ${pageTitle} on Articol.`,
     openGraph: {
       title: pageTitle,
