@@ -1728,6 +1728,9 @@
   padding: 0.8rem;
 }
 
+/* Album pages: these cards also hold a reason and a button. */
+.recommendation-loading .loading-card__copy { min-height: 14.5rem; }
+
 .loading-card__line {
   display: block;
   height: 0.5rem;

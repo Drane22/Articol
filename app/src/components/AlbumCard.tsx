@@ -82,8 +82,9 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between space-y-3 p-3 sm:p-3.5">
-        <div>
+      <div className="flex flex-1 flex-col space-y-3 p-3 sm:p-3.5">
+        {/* Takes the spare height, so the buttons of a row line up. */}
+        <div className="flex-1">
           <Link
             href={`/album/${album.itunesCollectionId}`}
             className="block hover:text-[var(--accent-info)] transition-colors"
