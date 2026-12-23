@@ -14,6 +14,8 @@ interface PaletteDepthProps {
   className?: string;
   displayLimit?: PaletteDisplayLimit;
   onDisplayLimitChange?: (limit: PaletteDisplayLimit) => void;
+  /** Shown in place of the read-only swatch rail. */
+  children?: React.ReactNode;
 }
 
 export function PaletteDepth({
@@ -22,6 +24,7 @@ export function PaletteDepth({
   className = '',
   displayLimit,
   onDisplayLimitChange,
+  children,
 }: PaletteDepthProps) {
   const [internalDisplayLimit, setInternalDisplayLimit] = useState<PaletteDisplayLimit>(DEFAULT_PALETTE_DISPLAY_LIMIT);
   const activeDisplayLimit = displayLimit ?? internalDisplayLimit;
@@ -52,8 +55,9 @@ export function PaletteDepth({
           <span className="palette-depth__switch-label" aria-hidden="true">10</span>
         </div>
       </div>
-      <div
+      {children ?? <div
         className="palette-depth__rail"
+        role="img"
         data-slots={activeDisplayLimit}
         aria-label={`${label}: showing ${colors.length} of ${depth || MAX_PALETTE_COLORS} palette colors`}
       >
@@ -68,7 +72,7 @@ export function PaletteDepth({
             />
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }

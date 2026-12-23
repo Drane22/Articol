@@ -38,7 +38,7 @@ export function RecommendationLoading() {
         </div>
         <div>
           <p key={prompt} className="recommendation-loading__message text-sm font-serif text-[var(--text-primary)]">{prompt}</p>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">One analysis prepares every recommendation tier.</p>
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">Loading this cover’s precomputed matches.</p>
         </div>
       </div>
 
