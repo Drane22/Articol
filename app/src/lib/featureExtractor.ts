@@ -366,7 +366,7 @@ async function extractFromBuffer(
       neutralCoverage: r2(neutralPixelCount / pixelCount),
       chromaticCoverage: r2(chromaticPixelCount / pixelCount),
       dominantHue: hueWeight > 0
-        ? Math.round(((Math.atan2(hueVectorY, hueVectorX) * 180 / Math.PI + 360) % 360) * 10) / 10
+        ? (Math.round((Math.atan2(hueVectorY, hueVectorX) * 180 / Math.PI + 360) * 10) / 10) % 360
         : 0,
       hueConcentration: hueWeight > 0 ? r2(hueMagnitude / hueWeight) : 0,
       meanLightness: r2(meanLightness),
