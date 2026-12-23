@@ -6,16 +6,19 @@ import {
   discoverAlbums,
   exploreColorId,
   getCatalogAlbum,
+  getCatalogAlbumIds,
   getFeaturedAlbums,
   getLenses,
   getRecommendations,
   setCatalogQuery,
 } from '../src/lib/db';
 import { normalizeSearchText, searchAlbums } from '../src/lib/albumSearch';
-import { storeUrlForStorefront } from '../src/lib/storefronts';
+import { EXPLORE_GENRES, EXPLORE_TONES } from '../src/lib/exploreFilters';
+import { deezerAlbumUrl, storeUrlForStorefront } from '../src/lib/storefronts';
 import { GET as getAlbumRoute } from '../app/api/albums/[id]/route';
 import { GET as getSimilarRoute } from '../app/api/albums/[id]/similar/route';
 import { GET as getDiscoverRoute } from '../app/api/discover/route';
+import { GET as getRandomRoute } from '../app/api/random/route';
 
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; exec: (text: string) => Promise<unknown>; close: () => Promise<void> };
 
@@ -122,6 +125,13 @@ describe('catalog query building', () => {
   });
 });
 
+describe('Deezer links', () => {
+  it('links only albums iTunes does not carry', () => {
+    expect(deezerAlbumUrl(-106)).toBe('https://www.deezer.com/album/106');
+    expect(deezerAlbumUrl(101)).toBeUndefined();
+  });
+});
+
 describe('catalog reads (PGlite)', () => {
   it('reads one album without vectors, and null outside the catalog', async () => {
     const album = await getCatalogAlbum(103);
@@ -168,6 +178,27 @@ describe('catalog reads (PGlite)', () => {
     expect((await discoverAlbums({ filter: 'cool' })).albums.map((a) => a.itunesCollectionId)).toEqual([104]);
     expect((await discoverAlbums({ genre: 'r&b' })).albums.map((a) => a.itunesCollectionId)).toEqual([103]);
     expect((await discoverAlbums({ lens: 'no-such-lens' })).total).toBe(0);
+  });
+
+  it('filters by genre family, including OPM', async () => {
+    const genre = async (id: string) => (await discoverAlbums({ genre: id })).albums.map((a) => a.itunesCollectionId);
+    expect(await genre('opm')).toEqual([-106]);
+    expect(await genre('rnb')).toEqual([103]);
+    expect(await genre('alternative')).toEqual([101, 102, 104, 105, -106]);
+    expect(await genre('metal')).toEqual([]);
+  });
+
+  it('has a working query for every genre and tone the page offers', async () => {
+    for (const { id } of EXPLORE_GENRES) expect(buildDiscoverQuery({ genre: id }).where, id).not.toBe('');
+    for (const { id } of EXPLORE_TONES) expect(buildDiscoverQuery({ filter: id }).where, id).not.toBe('');
+    await Promise.all(EXPLORE_TONES.map(({ id }) => discoverAlbums({ filter: id })));
+  });
+
+  it('lists every id by popularity and picks a random one', async () => {
+    expect(await getCatalogAlbumIds()).toEqual([101, 102, 103, 104, 105, -106]);
+    const response = await getRandomRoute();
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(ids).toContain((await response.json()).id);
   });
 
   it('lists visible lenses with ranked previews', async () => {

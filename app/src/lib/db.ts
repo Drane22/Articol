@@ -9,6 +9,7 @@ import type {
 } from './types';
 import { BoundedTtlCache, InflightRequests } from './boundedCache';
 import { findExploreColor } from './exploreColors';
+import { findExploreGenre } from './exploreFilters';
 import { generateMatchExplanation } from './visualEngine';
 
 /**
@@ -321,6 +322,8 @@ const VISUAL_FILTERS: Record<string, string> = {
   monochrome: "(a.visual_features->>'monochromeScore')::float8 > 0.5",
   warm: "(a.visual_features->>'warmCool')::float8 > 0.2",
   cool: "(a.visual_features->>'warmCool')::float8 < -0.2",
+  dark: "(a.visual_features->>'luminance')::float8 < 0.25",
+  light: "(a.visual_features->>'luminance')::float8 > 0.65",
 };
 
 export interface DiscoverFilters {
@@ -330,8 +333,9 @@ export interface DiscoverFilters {
   color?: string | null;
   /** First year of a decade, e.g. 1970. */
   decade?: number | null;
+  /** A genre family id from `EXPLORE_GENRES` ('opm', 'hip-hop'), or part of a genre name. */
   genre?: string | null;
-  /** Attribute tag: minimal, portrait, illustrated, abstract, monochrome, warm, cool. */
+  /** Attribute tag: a key of `VISUAL_FILTERS`. */
   filter?: string | null;
   limit?: number;
   offset?: number;
@@ -376,7 +380,10 @@ export function buildDiscoverQuery(filters: DiscoverFilters): { where: string; j
   }
 
   const genre = (filters.genre || '').trim().slice(0, 60);
-  if (genre) conditions.push(`a.genre ILIKE ${bind(`%${escapeLike(genre)}%`)}`);
+  const family = findExploreGenre(genre);
+  if (family?.id === 'opm') conditions.push('a.is_opm');
+  else if (family) conditions.push(`a.genre ILIKE ANY(${bind(family.patterns)}::text[])`);
+  else if (genre) conditions.push(`a.genre ILIKE ${bind(`%${escapeLike(genre)}%`)}`);
 
   const visual = VISUAL_FILTERS[(filters.filter || '').trim().toLowerCase()];
   if (visual) conditions.push(visual);
@@ -414,6 +421,17 @@ export async function getFeaturedAlbums(count: number = 6): Promise<AlbumSummary
     [FEATURED_POOL_SIZE, bounded],
   );
   return rows.map(mapAlbumSummary);
+}
+
+/** The id of one catalog album picked at random, or null for an empty catalog. */
+export async function getRandomAlbumId(): Promise<number | null> {
+  const rows = await query('SELECT a.id FROM catalog.albums a ORDER BY random() LIMIT 1');
+  return rows[0] ? albumId(rows[0]) : null;
+}
+
+/** Every catalog id, most popular first (sitemap). */
+export async function getCatalogAlbumIds(): Promise<number[]> {
+  return (await query('SELECT a.id FROM catalog.albums a ORDER BY a.popularity DESC, a.id')).map(albumId);
 }
 
 /** Visible lenses in display order, each with its member count and first covers. */

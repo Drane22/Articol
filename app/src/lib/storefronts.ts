@@ -38,26 +38,8 @@ export function getStorefront(value: string | null | undefined): StorefrontOptio
   return storefrontMap.get(normalizeStorefront(value)) || STOREFRONTS[0];
 }
 
-export function formatStorePrice(price: number | undefined, currency: string | undefined, country?: string): string | null {
-  if (price == null || !Number.isFinite(price) || price < 0) return null;
-
-  const storefront = getStorefront(country);
-  // The selected storefront is authoritative. Stored iTunes/Supabase rows can
-  // contain a currency from an older country selection, so never let that
-  // stale value render a dollar sign beside a Philippine price, for example.
-  const resolvedCurrency = country
-    ? storefront.currency
-    : /^[A-Z]{3}$/.test(currency || '')
-      ? currency as string
-      : storefront.currency;
-
-  try {
-    return new Intl.NumberFormat(storefront.locale, {
-      style: 'currency',
-      currency: resolvedCurrency,
-      maximumFractionDigits: resolvedCurrency === 'JPY' ? 0 : 2,
-    }).format(price);
-  } catch {
-    return `${resolvedCurrency} ${price.toFixed(resolvedCurrency === 'JPY' ? 0 : 2)}`;
-  }
+/** The Deezer page of an album iTunes does not carry: its catalog id is the
+ * negative Deezer id. Undefined for every other album. */
+export function deezerAlbumUrl(catalogId: number): string | undefined {
+  return Number.isSafeInteger(catalogId) && catalogId < 0 ? `https://www.deezer.com/album/${-catalogId}` : undefined;
 }
