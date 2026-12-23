@@ -233,16 +233,3 @@ export interface SimilarityResult {
 }
 
 export type RecommendationTiers = Record<SearchMode, SimilarityResult[]>;
-
-export interface DiscoverFilter {
-  query?: string;
-  collection?: string;
-  filter?: string;
-  color?: string; // Hex code
-  decade?: string;
-  genre?: string;
-  style?: string;
-  minimalism?: boolean;
-  monochrome?: boolean;
-  portrait?: boolean;
-}

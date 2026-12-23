@@ -67,7 +67,7 @@ if (fs.existsSync(dataDir)) {
   }
   try {
     cleanImagesRecursively(dataDir);
-  } catch (e) {
+  } catch {
     // ignore missing or permission error gracefully
   }
 }

@@ -53,7 +53,7 @@ async function findDeezerArtist(name) {
     .sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0))[0] || null;
 }
 
-async function seedGlobal(store, plan, opmNames) {
+async function seedGlobal(store, plan) {
   if (store.getMeta('global_seeded')) return;
   // Global seeds never become OPM by name alone: a same-named foreign act
   // (e.g. the US band Cinderella) would be mislabelled. The enrich stage
@@ -212,7 +212,7 @@ async function expand(store, { opm, needed, opmNames }) {
 
 export async function discover(store, plan) {
   const opmNames = await loadPhilippineArtistNames(store, plan);
-  await seedGlobal(store, plan, opmNames);
+  await seedGlobal(store, plan);
   await seedOpm(store, plan, opmNames);
   await fillFanCounts(store, '1 = 1');
   await expand(store, { opm: false, needed: plan.globalArtistsNeeded, opmNames });

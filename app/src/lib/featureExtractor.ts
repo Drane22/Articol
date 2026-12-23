@@ -269,7 +269,6 @@ function createPerceptualHash(data: Buffer, width: number, height: number, chann
 
 async function extractFromBuffer(
   imageBuffer: Buffer,
-  fallbackSeed: string,
 ): Promise<{ palette: DominantColor[]; features: VisualFeatures; embedding: number[]; perceptualHash: string } | null> {
   let sharp: any;
   try {
@@ -302,9 +301,6 @@ async function extractFromBuffer(
     let hueVectorX = 0;
     let hueVectorY = 0;
     let hueWeight = 0;
-    let totalR = 0;
-    let totalG = 0;
-    let totalB = 0;
 
     const colorBuckets: Record<string, { r: number; g: number; b: number; count: number }> = {};
 
@@ -312,9 +308,6 @@ async function extractFromBuffer(
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
-      totalR += r;
-      totalG += g;
-      totalB += b;
 
       const maxC = Math.max(r, g, b);
       const minC = Math.min(r, g, b);
@@ -526,7 +519,7 @@ export async function extractVisualFeaturesFromImage(
   fallbackSeed: string = 'album',
 ): Promise<{ palette: DominantColor[]; features: VisualFeatures; embedding: number[]; perceptualHash?: string }> {
   if (imageBuffer && imageBuffer.length > 100) {
-    const result = await extractFromBuffer(imageBuffer, fallbackSeed);
+    const result = await extractFromBuffer(imageBuffer);
     if (result) return result;
   }
 
@@ -538,63 +531,4 @@ export async function extractVisualFeaturesFromImage(
   );
 
   return { palette, features, embedding };
-}
-
-// ─────────────────────────────────────────────────────────────
-// Download artwork from URL → extract real features
-// ─────────────────────────────────────────────────────────────
-export async function extractFeaturesFromUrl(
-  artworkUrl: string,
-  fallbackSeed: string,
-): Promise<{ palette: DominantColor[]; features: VisualFeatures; embedding: number[]; perceptualHash?: string; analyzed: boolean; resolvedArtworkUrl?: string }> {
-  if (!artworkUrl) {
-    const fallback = await extractVisualFeaturesFromImage(null, fallbackSeed);
-    return { ...fallback, analyzed: false };
-  }
-
-  const candidates = Array.from(new Set([
-    artworkUrl,
-    artworkUrl.replace(/\d+x\d+(bb)?\.(jpe?g|png|webp)/i, '300x300bb.$2'),
-    artworkUrl.replace(/\d+x\d+(bb)?\.(jpe?g|png|webp)/i, '100x100bb.$2'),
-  ]));
-
-  let lastError: unknown;
-  for (const candidateUrl of candidates) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6500);
-    try {
-      const res = await fetch(candidateUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; Articol-FeatureExtractor/1.0)',
-          'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        },
-        signal: controller.signal,
-        // Artwork is analyzed in memory and must not enter Next's persistent
-        // data cache. The database stores only the extracted descriptors.
-        cache: 'no-store',
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.startsWith('image/')) throw new Error(`Unexpected content type: ${contentType || 'unknown'}`);
-
-      const buffer = Buffer.from(await res.arrayBuffer());
-      if (buffer.length < 500) throw new Error('Image too small');
-
-      const extracted = await extractVisualFeaturesFromImage(buffer, fallbackSeed);
-      return {
-        ...extracted,
-        analyzed: Boolean(extracted.perceptualHash),
-        resolvedArtworkUrl: candidateUrl,
-      };
-    } catch (error) {
-      lastError = error;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  console.warn(`Artwork download failed for ${fallbackSeed}:`, lastError);
-  const fallback = await extractVisualFeaturesFromImage(null, fallbackSeed);
-  return { ...fallback, analyzed: false };
 }

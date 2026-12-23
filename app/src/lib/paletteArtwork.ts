@@ -5,10 +5,9 @@ import {
   hexToOklch,
   hexToRgb,
   oklchToHex,
-  rgbToHex,
   rgbToLab,
 } from './colorUtils';
-import type { DominantColor, VisualFeatures } from './types';
+import type { VisualFeatures } from './types';
 
 export const PALETTE_ART_STYLES = [
   {
@@ -275,7 +274,7 @@ export function buildPaletteArtModel(
   }));
 
   // Analyze each color in OKLCH & perceptual spaces
-  const analyzed = validInputs.map((color, index) => {
+  const analyzed = validInputs.map((color) => {
     const sourceHex = color.hex;
     const [r, g, b] = hexToRgb(sourceHex);
     const [L, C, h] = hexToOklch(sourceHex);

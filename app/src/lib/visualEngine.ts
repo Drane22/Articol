@@ -5,7 +5,6 @@ import {
   MatchReason,
   SharedAttribute,
   RecommendationTiers,
-  ComponentScores,
 } from './types';
 import { calculateColorSimilarity } from './colorUtils';
 import { isReliableVisualAnalysis } from './visualValidation';
@@ -546,14 +545,6 @@ function computeVisualMeasurements(albumA: Album, albumB: Album): VisualMeasurem
     balancedVisualScore: balancedVisual.score,
     coverage: artStyle.coverage,
   };
-}
-
-function weightedGeometricScore(components: Array<[number, number]>): number {
-  const weightedLog = components.reduce(
-    (sum, [value, weight]) => sum + weight * Math.log(Math.max(0.05, Math.min(1, value))),
-    0,
-  );
-  return Math.max(0, Math.min(1, Math.exp(weightedLog)));
 }
 
 // ==========================================

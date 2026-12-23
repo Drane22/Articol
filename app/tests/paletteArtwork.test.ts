@@ -7,7 +7,6 @@ import {
   normalizePaletteArtColors,
   paletteArtSeed,
   parsePaletteArtStyle,
-  parsePaletteInputColors,
   seededUnit,
   type PaletteArtInputColor,
 } from '../src/lib/paletteArtwork';
