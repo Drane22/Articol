@@ -57,9 +57,9 @@ export function AlbumSkeleton() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-8 animate-pulse" role="status" aria-label="Loading album">
       <div className="h-6 w-24 bg-[var(--accent-soft)] rounded" />
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
-        <div className="md:col-span-5 aspect-square bg-[var(--accent-soft)] rounded-xl" />
-        <div className="md:col-span-7 space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-8">
+        <div className="sm:col-span-5 aspect-square bg-[var(--accent-soft)] rounded-xl" />
+        <div className="sm:col-span-7 space-y-4">
           <div className="h-10 w-3/4 bg-[var(--accent-soft)] rounded" />
           <div className="h-6 w-1/2 bg-[var(--accent-soft)] rounded" />
           <div className="h-24 w-full bg-[var(--accent-soft)] rounded-lg" />
@@ -206,11 +206,11 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
         </Link>
 
         {/* Hero Selected Album Gallery Entry Layout */}
-        <section className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <section className="grid grid-cols-1 sm:grid-cols-12 gap-6 md:gap-8 lg:gap-12 items-start">
           
           {/* Prominent Square Artwork Display */}
-          <div className="md:col-span-5 lg:col-span-5 relative aspect-square rounded-xl overflow-hidden shadow-2xl border border-[var(--border-color)] bg-[var(--bg-card)] group">
-            <CoverArtwork src={album.artworkUrl} alt={`Cover artwork for ${album.title} by ${album.artistName}`} priority sizes="(max-width: 768px) calc(100vw - 2rem), 42vw" className="transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]" />
+          <div className="sm:col-span-5 relative aspect-square rounded-xl overflow-hidden shadow-2xl border border-[var(--border-color)] bg-[var(--bg-card)] group">
+            <CoverArtwork src={album.artworkUrl} alt={`Cover artwork for ${album.title} by ${album.artistName}`} priority sizes="(max-width: 639px) calc(100vw - 2rem), 42vw" className="transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]" />
             {album.artworkUrl && <button
               type="button"
               onClick={() => setIsArtworkFocused(true)}
@@ -224,14 +224,14 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
           </div>
 
           {/* Archival Catalog Entry Details */}
-          <div className="md:col-span-7 lg:col-span-7 space-y-6">
+          <div className="min-w-0 sm:col-span-7 space-y-6">
             
             {/* Title & Artist */}
             <div>
               <span className="text-xs font-mono uppercase tracking-widest text-[var(--text-muted)] block mb-1">
                 {[album.genre, album.releaseYear || ''].filter(Boolean).join(' • ')}
               </span>
-              <h1 className="text-3xl sm:text-5xl font-serif font-normal text-[var(--text-primary)] leading-tight">
+              <h1 className={`${album.title.length > 60 ? 'text-2xl lg:text-4xl' : 'text-3xl md:text-4xl lg:text-5xl'} break-words font-serif font-normal text-[var(--text-primary)] leading-tight`}>
                 {album.title}
               </h1>
               <p className="text-lg sm:text-xl text-[var(--text-muted)] font-sans mt-1">
@@ -260,7 +260,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                         aria-label={`Copy ${p.hex}`}
                         onClick={() => void copyPalette(p.hex, p.hex)}
                       />
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] hidden sm:inline">
+                      <span className="text-[11px] font-mono text-[var(--text-muted)] hidden lg:inline">
                         {p.hex}
                       </span>
                     </div>
@@ -294,7 +294,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             )}
 
             {/* Archival Catalog Metadata Table */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]/50 text-xs">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]/50 text-xs">
               <div>
                 <span className="text-[var(--text-muted)] block">Label</span>
                 <span className="font-semibold text-[var(--text-primary)] truncate block" title={album.label}>{album.label || 'Not listed'}</span>
@@ -320,13 +320,13 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             </div>
 
             {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-3 pt-2 sm:flex sm:flex-wrap">
+            <div className="grid grid-cols-2 gap-3 pt-2 lg:flex lg:flex-wrap">
               {album.storeUrl && (
                 <a
                   href={album.storeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="col-span-2 inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
+                  className="col-span-2 inline-flex w-full lg:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
                 >
                   <Music className="w-4 h-4" />
                   <span>View on Apple Music</span>
@@ -338,7 +338,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                   href={deezerUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="col-span-2 inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
+                  className="col-span-2 inline-flex w-full lg:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
                 >
                   <Music className="w-4 h-4" />
                   <span>View on Deezer</span>
@@ -350,7 +350,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                 type="button"
                 onClick={toggleSave}
                 aria-pressed={isSaved}
-                className={`inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg border text-xs font-medium transition-colors ${
+                className={`inline-flex w-full lg:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg border text-xs font-medium transition-colors ${
                   isSaved
                      ? 'theme-success-soft border'
                     : 'border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)]'
@@ -365,7 +365,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                 onClick={handleShare}
                 onPointerEnter={prepareShare}
                 onFocus={prepareShare}
-                className="inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)] transition-colors text-xs font-medium"
+                className="inline-flex w-full lg:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)] transition-colors text-xs font-medium"
               >
                 <Share2 className="w-4 h-4" />
                 <span>Share</span>
@@ -378,7 +378,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
         {/* "More Like This Cover": the album's precomputed recommendations */}
           <section className="!mt-16 space-y-6 pt-10 border-t border-[var(--border-color)]">
             
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
               <div>
                 <h2 className="text-2xl sm:text-3xl font-serif font-normal text-[var(--text-primary)]">
                   {recommendationHeading}
@@ -389,7 +389,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
               </div>
 
               {/* 3 User-Selectable Search Mode Selector Pills */}
-              <div role="group" aria-label="Ranking mode" className="grid grid-cols-3 w-full md:w-auto items-center gap-1 p-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] sm:text-xs">
+              <div role="group" aria-label="Ranking mode" className="grid grid-cols-3 w-full lg:w-auto lg:shrink-0 items-center gap-1 p-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] text-[11px] sm:text-xs">
                 {MODES.map((option) => (
                   <button
                     key={option.id}

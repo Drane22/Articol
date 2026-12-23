@@ -1506,6 +1506,8 @@
   z-index: 0;
   opacity: 0.14;
   filter: none;
+  /* Fades out instead of ending in a line across the page. */
+  mask-image: linear-gradient(#000 45%, transparent);
   transition: background 0.8s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
