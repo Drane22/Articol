@@ -191,7 +191,13 @@ export const Header: React.FC = () => {
 
         {/* Navigation Links */}
         <nav ref={searchContainerRef} className="relative order-3 col-span-2 flex w-full min-w-0 items-center gap-1.5 text-sm font-medium sm:order-none sm:ml-auto sm:w-auto sm:gap-4 md:gap-6">
-          <div className="min-w-0 flex-1 sm:flex-none">
+          <div
+            className="min-w-0 flex-1 sm:flex-none"
+            // Tabbing past the last result closes the panel.
+            onBlur={(event) => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setIsSearchOpen(false);
+            }}
+          >
             <button
               ref={searchButtonRef}
               type="button"
@@ -260,7 +266,7 @@ export const Header: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="max-h-[min(24rem,calc(100dvh-var(--app-header-height)-8.5rem))] overflow-y-auto overscroll-contain">
+                <div tabIndex={-1} className="max-h-[min(24rem,calc(100dvh-var(--app-header-height)-8.5rem))] overflow-y-auto overscroll-contain">
                   {!searchQuery.trim() && <p className="px-4 py-4 text-xs text-[var(--text-muted)]">Type an album or artist name.</p>}
                   {isSearching && <p className="px-4 py-4 text-xs text-[var(--text-muted)]" role="status">Finding records...</p>}
                   {!isSearching && searchError && (
