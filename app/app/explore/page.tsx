@@ -2,8 +2,9 @@
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronDown, Compass, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Compass, RefreshCw } from 'lucide-react';
 import { AlbumCard } from '@/components/AlbumCard';
+import { CardSkeletonGrid } from '@/components/CardSkeletonGrid';
 import { ColorSpectrumSlider } from '@/components/ColorSpectrumSlider';
 import { SurpriseButton } from '@/components/SurpriseButton';
 import { rememberBrowse } from '@/lib/browseReturn';
@@ -131,6 +132,12 @@ function ExploreView() {
     });
   }, [activeLens, lenses]);
 
+  const scrollLenses = (direction: 1 | -1) => {
+    const rail = railRef.current;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    rail?.scrollBy({ left: direction * rail.clientWidth * 0.8, behavior: reduceMotion ? 'auto' : 'smooth' });
+  };
+
   // ------------------------------------------------------------------ albums
   const [albums, setAlbums] = useState<AlbumSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -220,7 +227,10 @@ function ExploreView() {
             </span>
             <h2 id="curated-collections-title">Curated Visual Lenses</h2>
           </div>
-          <span className="curated-collections__hint">Swipe to browse</span>
+          <div className="curated-collections__arrows">
+            <button type="button" className="icon-button icon-button--quiet" aria-label="Previous lenses" onClick={() => scrollLenses(-1)}><ChevronLeft className="h-5 w-5" aria-hidden="true" /></button>
+            <button type="button" className="icon-button icon-button--quiet" aria-label="More lenses" onClick={() => scrollLenses(1)}><ChevronRight className="h-5 w-5" aria-hidden="true" /></button>
+          </div>
         </div>
 
         {lensError ? (
@@ -276,7 +286,7 @@ function ExploreView() {
 
       {/* Genre, tone and decade */}
       <div className="space-y-4 p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <label className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
               Genre
@@ -299,17 +309,6 @@ function ExploreView() {
               onSelect={(tone) => setParams({ tone })}
             />
           </div>
-          {hasFilters && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="flex min-h-11 items-center space-x-1 px-2 text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-              title="Reset all filters"
-            >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Reset</span>
-            </button>
-          )}
         </div>
         <FilterChips
           label="Decade"
@@ -321,7 +320,7 @@ function ExploreView() {
 
       {/* Album grid */}
       <section className="space-y-4" aria-label="Covers" aria-busy={isLoading}>
-        <div className="flex flex-wrap justify-between items-baseline gap-2 text-xs font-mono text-[var(--text-muted)]">
+        <div className="flex flex-wrap min-h-11 justify-between items-center gap-x-4 text-xs font-mono text-[var(--text-muted)]">
           <span role="status">
             {selectedLens ? <span className="font-semibold theme-warning">{selectedLens.title} · </span> : null}
             {isLoading && albums.length === 0 ? 'Loading covers…' : `${total.toLocaleString('en')} ${total === 1 ? 'cover' : 'covers'}`}
@@ -330,15 +329,19 @@ function ExploreView() {
             {activeTone ? ` · ${activeTone.label}` : ''}
             {activeDecade ? ` · ${activeDecade}s` : ''}
           </span>
-          {albums.length > 0 && <span>Showing {albums.length}</span>}
+          <span className="flex items-center gap-4">
+            {hasFilters && (
+              <button type="button" onClick={resetFilters} className="inline-flex min-h-11 items-center gap-1.5 text-[var(--text-primary)] underline underline-offset-4">
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset filters
+              </button>
+            )}
+            {albums.length > 0 && <span>Showing {albums.length}</span>}
+          </span>
         </div>
 
         {isLoading && albums.length === 0 ? (
-          <div className="recommendation-grid">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="aspect-square bg-[var(--accent-soft)] rounded-2xl animate-pulse" />
-            ))}
-          </div>
+          <CardSkeletonGrid count={12} />
         ) : albums.length === 0 && !error ? (
           <div className="text-center py-20 border border-dashed border-[var(--border-color)] rounded-xl space-y-2">
             <p className="text-sm text-[var(--text-muted)]">No covers match this combination.</p>
