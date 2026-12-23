@@ -13,17 +13,18 @@ interface CoverArtworkProps {
 }
 
 export function CoverArtwork({ src, alt, sizes, priority = false, className = '' }: CoverArtworkProps) {
-  const [mode, setMode] = useState<'direct' | 'proxy' | 'failed'>('proxy');
+  const [mode, setMode] = useState<'direct' | 'proxy' | 'failed'>('direct');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    setMode('proxy');
+    setMode('direct');
     setAttempt(0);
   }, [src]);
 
   const handleError = () => {
     setMode((current) => {
-      if (current === 'proxy') return 'direct';
+      // Our proxy still reaches covers when a blocker stops the store's CDN.
+      if (current === 'direct') return 'proxy';
       return 'failed';
     });
   };
@@ -32,7 +33,7 @@ export function CoverArtwork({ src, alt, sizes, priority = false, className = ''
     // The fallback can sit inside a card's link.
     event.preventDefault();
     event.stopPropagation();
-    setMode('proxy');
+    setMode('direct');
     setAttempt((v) => v + 1);
   };
 
