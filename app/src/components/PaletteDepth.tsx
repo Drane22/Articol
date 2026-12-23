@@ -30,6 +30,7 @@ export function PaletteDepth({
   const activeDisplayLimit = displayLimit ?? internalDisplayLimit;
   const colors = limitPalette(palette, activeDisplayLimit);
   const depth = getPaletteDepth(palette);
+  const isExpanded = activeDisplayLimit === MAX_PALETTE_COLORS;
   const setDisplayLimit = (nextLimit: PaletteDisplayLimit) => {
     setInternalDisplayLimit(nextLimit);
     onDisplayLimitChange?.(nextLimit);
@@ -39,21 +40,15 @@ export function PaletteDepth({
     <div className={`palette-depth ${className}`.trim()}>
       <div className="palette-depth__header">
         <span>{label}</span>
-        <div className="palette-depth__controls">
-          <strong><b>{colors.length}</b> / {depth || MAX_PALETTE_COLORS}</strong>
-          <span className="palette-depth__switch-label" aria-hidden="true">5</span>
+        {depth > DEFAULT_PALETTE_DISPLAY_LIMIT && (
           <button
             type="button"
-            role="switch"
-            aria-checked={activeDisplayLimit === MAX_PALETTE_COLORS}
-            aria-label={`Show ${activeDisplayLimit === MAX_PALETTE_COLORS ? 5 : 10} palette colors`}
-            className={`palette-depth__switch ${activeDisplayLimit === MAX_PALETTE_COLORS ? 'is-expanded' : ''}`}
-            onClick={() => setDisplayLimit(activeDisplayLimit === MAX_PALETTE_COLORS ? 5 : MAX_PALETTE_COLORS)}
+            className="palette-depth__toggle"
+            onClick={() => setDisplayLimit(isExpanded ? DEFAULT_PALETTE_DISPLAY_LIMIT : MAX_PALETTE_COLORS)}
           >
-            <span className="palette-depth__switch-knob" />
+            {isExpanded ? `Show ${DEFAULT_PALETTE_DISPLAY_LIMIT} colors` : `Show all ${depth} colors`}
           </button>
-          <span className="palette-depth__switch-label" aria-hidden="true">10</span>
-        </div>
+        )}
       </div>
       {children ?? <div
         className="palette-depth__rail"

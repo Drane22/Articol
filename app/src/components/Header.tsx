@@ -319,13 +319,17 @@ export const Header: React.FC = () => {
         {/* Utilities: Storefront selector & Theme toggle */}
         <div className="flex shrink-0 items-center justify-self-end gap-2 md:gap-3">
           {/* Storefront selector */}
-          <div className="relative flex min-h-11 min-w-[5.25rem] items-center gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-2 text-xs text-[var(--text-muted)]">
+          <div className="relative flex min-h-11 items-center focus-within:ring-2 focus-within:ring-[var(--accent-info)] gap-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-2 text-xs text-[var(--text-muted)]">
             <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="pointer-events-none px-0.5 pr-4 font-medium text-[var(--text-primary)]" aria-hidden="true">
+              {country}<span className="hidden md:inline"> · {STOREFRONTS.find((c) => c.code === country)?.label}</span>
+            </span>
+            {/* Invisible over the label above, so its width follows the choice. */}
             <select
               value={country}
               aria-label="Storefront country"
               onChange={(event) => setCountry(event.target.value)}
-              className="min-h-11 w-full appearance-none cursor-pointer border-none bg-transparent px-0.5 pr-4 text-xs font-medium text-[var(--text-primary)] outline-none"
+              className="absolute inset-0 h-full w-full cursor-pointer appearance-none text-base opacity-0"
             >
               {STOREFRONTS.map((c) => (
                 <option key={c.code} value={c.code} className="bg-[var(--bg-card)] text-[var(--text-primary)]">

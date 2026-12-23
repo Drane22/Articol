@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Info, ArrowRight, Bookmark, Check, Copy } from 'lucide-react';
+import { Info, Bookmark, Check, Copy } from 'lucide-react';
 import { SearchMode, SimilarityResult } from '../lib/types';
 import { SavedAlbum, toggleSavedAlbum, useSavedAlbums } from '../lib/savedAlbums';
 import { copyText } from '../lib/clipboard';
@@ -13,7 +13,6 @@ interface AlbumCardProps {
   similarity?: SimilarityResult;
   mode?: SearchMode;
   onWhyMatchClick?: (result: SimilarityResult) => void;
-  showExploreButton?: boolean;
 }
 
 export const AlbumCard: React.FC<AlbumCardProps> = ({
@@ -21,7 +20,6 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   similarity,
   mode,
   onWhyMatchClick,
-  showExploreButton = true,
 }) => {
   const savedAlbums = useSavedAlbums();
   const isSaved = savedAlbums.some((item) => item.itunesCollectionId === album.itunesCollectionId);
@@ -127,7 +125,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
           </button>
         ) : null}
 
-        <div className="card-footer border-t border-[var(--border-color)]/30 pt-3">
+        <div className="border-t border-[var(--border-color)]/30 pt-2">
           {album.dominantPalette?.length ? (
             <div className="card-palette" role="group" aria-label="Extracted cover palette">
               <div className="card-palette__swatches">
@@ -154,20 +152,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
                 )}
               </button>
             </div>
-          ) : (
-            <span className="hidden" />
-          )}
-
-          {showExploreButton && (
-            <Link
-              href={`/album/${album.itunesCollectionId}`}
-              className="card-view-button"
-              aria-label={`View ${album.title}`}
-            >
-              <span>View</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          )}
+          ) : null}
         </div>
       </div>
     </article>
