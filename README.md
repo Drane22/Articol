@@ -38,6 +38,7 @@ Recommendations are precomputed for every catalog album, 18 per mode.
   - **Modern Tiles**: A wall of mid-century printed tiles.
   - **Chord Loom**: The album woven as a tartan, falling in folds.
 - **Four sizes to keep**: Post (1080 × 1350), phone wallpaper or story (1080 × 1920), print (2400 × 3000, 8 × 10 inches at 300 dpi) and desktop wallpaper (2560 × 1440). Each scene recomposes itself for the shape.
+- **Your own words**: Change the title, or take the title, the artist and year, or the articol mark off. With all three off, the art moves to the middle.
 - **Social link preview** (1200 × 630): The cover beside its title.
 - **How it works**: `src/lib/posterScenes.ts` draws the scenes as SVG, `src/lib/posterLayout.ts` fits the type, and `src/lib/poster.tsx` rasterises them with `sharp`; `next/og` sets only the text. The CDN keeps each finished poster for a week.
 
@@ -191,7 +192,7 @@ Because the catalog only changes on a reload, API responses are cached by the CD
 | `/api/lenses` | `GET` | Visible lenses with member counts and preview covers |
 | `/api/random` | `GET` | The id of one random catalog album (never cached) |
 | `/api/proxy-image` | `GET` | Image proxy for CORS-safe canvas work (Apple and Deezer CDNs) |
-| `/album/{id}/share-image` | `GET` | Poster (JPEG) with the cover, or a scene with `?variant=palette&style=`. `?size=` takes `post` (default), `story`, `print`, `desktop` or `thumb` |
+| `/album/{id}/share-image` | `GET` | Poster (JPEG) with the cover, or a scene with `?variant=palette&style=`. `?size=` takes `post` (default), `story`, `print`, `desktop` or `thumb`; `?heading=` replaces the title; `?hide=` takes any of `title,artist,brand` |
 | `/album/{id}/opengraph-image` | `GET` | Link preview card (1200x630 JPEG) |
 | `/sitemap.xml`, `/robots.txt` | `GET` | Every album page for search engines, rebuilt daily |
 
