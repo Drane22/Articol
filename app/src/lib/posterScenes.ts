@@ -91,6 +91,17 @@ function stars({ w, h, u, colors }: Scene, count: number, height = h): string {
   });
 }
 
+/** Long clouds drawn out by the wind: mostly `light`, with a few in the color of the sky. */
+function streaks({ w, u }: Scene, height: number, light: PaletteArtColor, sky: PaletteArtColor): string {
+  return times(24, (i) => {
+    const y = height * (0.08 + u(500 + i) * 0.86);
+    const x = u(540 + i) * w;
+    const length = 130 + u(580 + i) * 420;
+    const thick = 5 + u(620 + i) ** 2 * 26;
+    return `<path d="M${n(x - length)} ${n(y)}Q${n(x - length * 0.3)} ${n(y - thick)} ${n(x + length * 0.2)} ${n(y - thick * 0.7)}T${n(x + length)} ${n(y)}Q${n(x)} ${n(y + thick * 0.45)} ${n(x - length)} ${n(y)}Z" fill="${tone((i % 3 ? light : sky).displayHex, i % 3 ? 0.92 : 0.42)}" fill-opacity="${(0.16 + u(660 + i) * 0.34).toFixed(2)}"/>`;
+  });
+}
+
 // ---------------------------------------------------------------- the scenes
 
 /** A bed of echeveria, one of them in full bloom. */
@@ -411,13 +422,7 @@ function goldenHour(scene: Scene): string {
   let defs = linear('sky', [[0, tone(sky.displayHex, 0.3, 1.2)], [0.45, tone(sky.displayHex, 0.55, 1.1)], [0.8, tone(sun.displayHex, 0.76)], [1, tone(sun.displayHex, 0.9, 0.8)]], 0, 0, 0, 1, '')
     + radial('glow', [[0.12, tone(sun.displayHex, 0.96), 0.95], [0.35, tone(sun.displayHex, 0.86), 0.4], [1, tone(sun.displayHex, 0.75), 0]])
     + linear('sun', [[0, tone(sun.displayHex, 0.98, 0.4)], [1, tone(sun.displayHex, 0.86)]]);
-  const clouds = times(24, (i) => {
-    const y = horizon * (0.08 + u(500 + i) * 0.86);
-    const x = u(540 + i) * w;
-    const length = 130 + u(580 + i) * 420;
-    const thick = 5 + u(620 + i) ** 2 * 26;
-    return `<path d="M${n(x - length)} ${n(y)}Q${n(x - length * 0.3)} ${n(y - thick)} ${n(x + length * 0.2)} ${n(y - thick * 0.7)}T${n(x + length)} ${n(y)}Q${n(x)} ${n(y + thick * 0.45)} ${n(x - length)} ${n(y)}Z" fill="${tone((i % 3 ? sun : sky).displayHex, i % 3 ? 0.92 : 0.42)}" fill-opacity="${(0.16 + u(660 + i) * 0.34).toFixed(2)}"/>`;
-  });
+  const clouds = streaks(scene, horizon, sun, sky);
   const dunes = times(layers, (i) => {
     const depth = i / (layers - 1);
     const color = ordered[Math.round((1 - depth) * (ordered.length - 1))];
@@ -504,26 +509,46 @@ function halftoneMoon(scene: Scene): string {
   return `${sheet(scene, paper)}${[...paths].map(([color, d]) => `<path d="${d}" fill="${color}"/>`).join('')}`;
 }
 
-/** A sea of seigaiha waves under a great disc, as in a woodblock print. */
+/** A sea of seigaiha waves below a snow-capped peak, as in a woodblock print. */
 function waveScales(scene: Scene): string {
   const { w, h, cx, u, colors, seed } = scene;
-  const sun = contrastOf(colors, colors[0]);
-  const sky = colors[0];
+  // The livelier color fills the sky, so a gray never becomes the subject.
+  const sky = vividOf(colors);
+  const rock = contrastOf(colors, sky);
   const sea = [...colors].sort((a, b) => b.normalizedWeight - a.normalizedWeight);
-  const horizon = h * 0.4;
-  const sunR = Math.min(w, h) * 0.27;
-  const sunY = horizon - sunR * 0.42;
-  let defs = linear('sky', [[0, tone(sky.displayHex, 0.36, 1.1)], [0.7, tone(sky.displayHex, 0.68)], [1, tone(sun.displayHex, 0.86, 0.7)]], 0, 0, 0, 1)
-    + linear('disc', [[0, tone(sun.displayHex, 0.8, 1.2)], [1, tone(sun.displayHex, 0.62, 1.2)]])
+  const horizon = h * 0.43;
+  const summit = h * (w > h ? 0.1 : 0.115);
+  const rise = horizon - summit;
+  const foot = horizon + 60;
+  let defs = linear('sky', [[0, tone(sky.displayHex, 0.42, 1.15)], [0.55, tone(sky.displayHex, 0.68, 1.1)], [1, tone(sky.displayHex, 0.93, 0.6)]])
+    + linear('rock', [[0, tone(rock.displayHex, 0.36)], [0.7, tone(rock.displayHex, 0.5)], [1, tone(sky.displayHex, 0.8, 0.7)]])
+    + linear('snow', [[0, '#fff'], [1, tone(sky.displayHex, 0.94, 0.4)]])
+    + linear('haze', [[0, tone(sky.displayHex, 0.95, 0.5), 0], [1, tone(sky.displayHex, 0.95, 0.5), 0.9]])
     + linear('deep', [[0, NIGHT, 0], [1, NIGHT, 0.5]]);
-  // Bands of mist with rounded ends, a woodblock convention.
-  const mist = times(9, (i) => {
-    const y = horizon * (0.1 + i * 0.1) + u(910 + i) * 20;
-    const x = u(930 + i) * w - 120;
-    const length = 190 + u(950 + i) * 400;
-    const thick = 13 + u(970 + i) * 13;
-    return `<g fill="${tone(sky.displayHex, 0.9, 0.5)}" fill-opacity="${(0.3 + u(990 + i) * 0.4).toFixed(2)}"><rect x="${n(x)}" y="${n(y)}" width="${n(length)}" height="${n(thick)}" rx="${n(thick / 2)}"/><rect x="${n(x + length * 0.3)}" y="${n(y + thick * 0.9)}" width="${n(length * 0.9)}" height="${n(thick)}" rx="${n(thick / 2)}"/></g>`;
+  // The slopes ease outward from a small, uneven crater rim.
+  const spread = Math.min(w * 0.66, rise * 1.75);
+  const slope = (side: number, t: number): [number, number] => [
+    cx + side * (rise * 0.085 + spread * (t * 0.42 + t ** 2.3 * 0.58)),
+    summit + t * (foot - summit) + (noise(seed + side + 5, t * 26, 2) - 0.5) * 7,
+  ];
+  const line = (points: [number, number][]) => points.map(([x, y]) => `${n(x)} ${n(y)}`).join('L');
+  const along = (side: number, to: number) => Array.from({ length: 41 }, (_, i) => slope(side, (i / 40) * to));
+  const rim = `L${n(cx - rise * 0.03)} ${n(summit + 9)}L${n(cx + rise * 0.02)} ${n(summit - 3)}L`;
+  const peak = `M${line(along(-1, 1).reverse())}${rim}${line(along(1, 1))}Z`;
+  // Snow reaches down the gullies, further in some than in others, and the
+  // gullies fan out with the slopes.
+  const samples = 90;
+  const hem = Array.from({ length: samples + 1 }, (_, i): [number, number] => {
+    const across = 1 - (i / samples) * 2;
+    const ridge = (scale: number, salt: number) => 1 - Math.abs(noise(seed + salt, across * scale + 40, 3) * 2 - 1);
+    const reach = 0.24 + ridge(4.2, 21) ** 1.6 * 0.2 + ridge(11, 22) ** 2 * 0.1;
+    const [edge, y] = slope(Math.sign(across) || 1, reach);
+    return [cx + (edge - cx) * Math.abs(across), y];
   });
+  defs += `<clipPath id="peak"><path d="${peak}"/></clipPath>`;
+  const snow = `M${line(along(-1, 0.2).reverse())}${rim}${line(along(1, 0.2))}L${line(hem)}Z`;
+  // One shaded flank gives the cone its weight.
+  const shadow = `M${n(cx + rise * 0.02)} ${n(summit - 3)}L${line(along(1, 1))}L${n(cx + rise * 0.34)} ${n(foot)}Q${n(cx + rise * 0.02)} ${n(summit + rise * 0.6)} ${n(cx + rise * 0.05)} ${n(summit + rise * 0.3)}Z`;
   let waves = '';
   let y = horizon;
   for (let row = 0; y < h + 150; row += 1) {
@@ -540,7 +565,7 @@ function waveScales(scene: Scene): string {
     }
     y += radius * 0.56;
   }
-  return `<defs>${defs}</defs><rect width="${w}" height="${n(horizon + 80)}" fill="url(#sky)"/><circle cx="${n(cx)}" cy="${n(sunY)}" r="${n(sunR)}" fill="url(#disc)"/>${mist}${waves}<rect y="${n(horizon)}" width="${w}" height="${n(h - horizon)}" fill="url(#deep)"/>`;
+  return `<defs>${defs}</defs><rect width="${w}" height="${n(horizon + 80)}" fill="url(#sky)"/>${streaks(scene, horizon * 0.8, sky, rock)}<path d="${peak}" fill="url(#rock)"/><path d="${snow}" fill="url(#snow)" clip-path="url(#peak)"/><path d="${shadow}" fill="${NIGHT}" fill-opacity=".15"/><rect y="${n(horizon - rise * 0.34)}" width="${w}" height="${n(rise * 0.34 + 60)}" fill="url(#haze)"/>${waves}<rect y="${n(horizon)}" width="${w}" height="${n(h - horizon)}" fill="url(#deep)"/>`;
 }
 
 const SCENES: Record<PaletteArtStyle, (scene: Scene) => string> = {

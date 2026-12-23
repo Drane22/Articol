@@ -31,7 +31,7 @@ Recommendations are precomputed for every catalog album, 18 per mode.
   - **Color Pressing**: A splattered record with light across its grooves.
   - **Record Atlas**: A ringed planet adrift in a nebula.
   - **Golden Hour**: Dunes to the horizon under a low sun.
-  - **Wave Scales**: A woodblock sea beneath a great disc.
+  - **Wave Scales**: A woodblock sea below a snow-capped peak.
   - **Ink Marble**: Inks dropped on water and pulled by the current.
   - **Cover Pulse**: Ridgelines at night with the moon behind them.
   - **Halftone Moon**: A cratered moon and its halos, printed in dots.

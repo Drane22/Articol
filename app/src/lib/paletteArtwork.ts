@@ -14,7 +14,7 @@ export const PALETTE_ART_STYLES = [
   { id: 'color-pressing', label: 'Color Pressing', description: 'A splattered record with light across its grooves' },
   { id: 'orbital-weave', label: 'Record Atlas', description: 'A ringed planet adrift in a nebula' },
   { id: 'golden-hour', label: 'Golden Hour', description: 'Dunes to the horizon under a low sun' },
-  { id: 'wave-scales', label: 'Wave Scales', description: 'A woodblock sea beneath a great disc' },
+  { id: 'wave-scales', label: 'Wave Scales', description: 'A woodblock sea below a snow-capped peak' },
   { id: 'ink-marble', label: 'Ink Marble', description: 'Inks dropped on water and pulled by the current' },
   { id: 'spectrum-code', label: 'Cover Pulse', description: 'Ridgelines at night with the moon behind them' },
   { id: 'halftone-moon', label: 'Halftone Moon', description: 'A cratered moon and its halos, printed in dots' },
