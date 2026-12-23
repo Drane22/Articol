@@ -453,60 +453,74 @@ function goldenHour(scene: Scene): string {
 /** A cratered moon and its halos, printed in dots. */
 function halftoneMoon(scene: Scene): string {
   const { w, h, cx, cy, r, colors, seed, u } = scene;
-  const step = 19;
   const moon = byLightness(colors)[colors.length - 1];
-  const paper = tone(colors[0].displayHex, 0.17);
-  const R = r * 0.7;
+  const R = r * 0.72;
   const far = Math.max(Math.hypot(cx, cy), Math.hypot(w - cx, h - cy));
-  const craters = Array.from({ length: 26 }, (_, i) => {
-    const angle = u(800 + i) * TAU;
-    const distance = Math.sqrt(u(830 + i)) * 0.86;
-    return { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance, size: 0.045 + u(860 + i) ** 2.5 * 0.17 };
-  });
+  // Craters keep clear of one another, so each one reads as a ring.
+  const craters: { x: number; y: number; size: number }[] = [];
+  for (let i = 0; i < 160 && craters.length < 22; i += 1) {
+    const angle = u(800 + i * 3) * TAU;
+    const distance = Math.sqrt(u(801 + i * 3)) * 0.88;
+    const size = craters.length < 3 ? 0.17 - craters.length * 0.025 : 0.045 + u(802 + i * 3) * 0.05;
+    const crater = { x: Math.cos(angle) * distance, y: Math.sin(angle) * distance, size };
+    // The largest belong on the lit side.
+    if (craters.length < 3 && crater.x + crater.y > 0.1) continue;
+    if (craters.every((other) => Math.hypot(other.x - crater.x, other.y - crater.y) > (other.size + size) * 1.35)) craters.push(crater);
+  }
   const paths = new Map<string, string>();
   const dot = (color: string, x: number, y: number, radius: number) => {
     if (radius < 0.7) return;
     const d = n(radius);
     paths.set(color, `${paths.get(color) ?? ''}M${n(x - radius)} ${n(y)}a${d} ${d} 0 1 0 ${n(radius * 2)} 0a${d} ${d} 0 1 0 ${n(-radius * 2)} 0`);
   };
-  const halo = colors.map((color) => [shade(color.displayHex, 0.02), shade(color.displayHex, -0.12)]);
   // Screens are printed at an angle, which hides the grid.
-  const angle = (18 * Math.PI) / 180;
-  const reach = Math.ceil(far / step) + 2;
-  for (let row = -reach; row <= reach; row += 1) {
-    for (let column = -reach; column <= reach; column += 1) {
-      const gx = (column + (row % 2 ? 0.5 : 0)) * step;
-      const gy = row * step * 0.87;
-      const dx = gx * Math.cos(angle) - gy * Math.sin(angle);
-      const dy = gx * Math.sin(angle) + gy * Math.cos(angle);
-      const x = cx + dx;
-      const y = cy + dy;
-      if (x < -step || y < -step || x > w + step || y > h + step) continue;
-      const distance = Math.hypot(dx, dy);
-      if (distance < R) {
-        const mx = dx / R;
-        const my = dy / R;
-        const z = Math.sqrt(1 - mx * mx - my * my);
-        let light = clamp(-mx * 0.52 - my * 0.5 + z * 0.62, 0, 1);
-        light *= 0.62 + noise(seed, mx * 1.9 + 9, my * 1.9 + 9) * 0.5;
-        for (const crater of craters) {
-          const inside = Math.hypot(mx - crater.x, my - crater.y) / crater.size;
-          if (inside < 1) light *= 0.74 + (mx - crater.x + my - crater.y) / crater.size * 0.3;
-          else if (inside < 1.25) light *= 1.14;
-        }
-        dot(tone(moon.displayHex, 0.95, 0.6), x, y, 1.5 + clamp(light, 0, 1) * step * 0.55);
-      } else {
-        const out = (distance - R) / (far - R);
-        const wobble = (noise(seed + 5, dx / 240 + 9, dy / 240 + 9) - 0.5) * 0.12;
-        const position = clamp(out * 1.05 + wobble, 0, 0.999);
-        const color = colorAt(colors, position);
-        // Each halo swells and thins, like rings in still water.
-        const pulse = 0.5 + 0.5 * Math.cos((distance - R) / 27);
-        dot(halo[colors.indexOf(color)][pulse > 0.5 ? 0 : 1], x, y, (0.2 + pulse * 0.36) * step * (distance < R + 26 ? 0.5 : 1));
+  const screen = (step: number, reach: number, print: (dx: number, dy: number) => void) => {
+    const angle = (18 * Math.PI) / 180;
+    const count = Math.ceil(reach / (step * 0.87)) + 1;
+    for (let row = -count; row <= count; row += 1) {
+      for (let column = -count; column <= count; column += 1) {
+        const gx = (column + (row % 2 ? 0.5 : 0)) * step;
+        const gy = row * step * 0.87;
+        const dx = gx * Math.cos(angle) - gy * Math.sin(angle);
+        const dy = gx * Math.sin(angle) + gy * Math.cos(angle);
+        if (cx + dx > -step && cy + dy > -step && cx + dx < w + step && cy + dy < h + step) print(dx, dy);
       }
     }
-  }
-  return `${sheet(scene, paper)}${[...paths].map(([color, d]) => `<path d="${d}" fill="${color}"/>`).join('')}`;
+  };
+  const halo = colors.map((color) => [shade(color.displayHex, 0.02), shade(color.displayHex, -0.12)]);
+  const wide = 19;
+  screen(wide, far, (dx, dy) => {
+    const distance = Math.hypot(dx, dy);
+    if (distance < R + wide * 0.7) return;
+    const wobble = (noise(seed + 5, dx / 240 + 9, dy / 240 + 9) - 0.5) * 0.12;
+    const color = colorAt(colors, clamp(((distance - R) / (far - R)) * 1.05 + wobble, 0, 0.999));
+    // Each halo swells and thins, like rings in still water.
+    const pulse = 0.5 + 0.5 * Math.cos((distance - R) / 27);
+    dot(halo[colors.indexOf(color)][pulse > 0.5 ? 0 : 1], cx + dx, cy + dy, (0.2 + pulse * 0.36) * wide * (distance < R + 26 ? 0.5 : 1));
+  });
+  // A finer screen for the moon. Its dots never quite touch, so light falls
+  // off smoothly instead of breaking into patches like land on a globe.
+  const fine = 12.5;
+  const bright = tone(moon.displayHex, 0.95, 0.6);
+  const dim = tone(moon.displayHex, 0.78, 0.8);
+  screen(fine, R, (dx, dy) => {
+    const x = dx / R;
+    const y = dy / R;
+    const depth = 1 - x * x - y * y;
+    if (depth <= 0) return;
+    let light = clamp(-x * 0.56 - y * 0.5 + Math.sqrt(depth) * 0.6 + 0.04, 0, 1) ** 0.8;
+    light *= 0.86 + noise(seed, x * 1.5 + 9, y * 1.5 + 9) * 0.2;
+    let isFloor = false;
+    for (const crater of craters) {
+      const inside = Math.hypot(x - crater.x, y - crater.y) / crater.size;
+      // The far wall of each bowl catches the light; the near wall is in shade.
+      const facing = (x - crater.x + y - crater.y) / (crater.size * 1.42);
+      if (inside < 1) { light *= 0.5 + facing * 0.3; isFloor = true; }
+      else if (inside < 1.28) light = Math.min(1, light * (1.3 - facing * 0.2));
+    }
+    dot(isFloor ? dim : bright, cx + dx, cy + dy, (0.09 + light * 0.4) * fine);
+  });
+  return `${sheet(scene, tone(colors[0].displayHex, 0.17))}<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R + 3)}" fill="${tone(moon.displayHex, 0.24, 0.7)}"/>${[...paths].map(([color, d]) => `<path d="${d}" fill="${color}"/>`).join('')}`;
 }
 
 /** A sea of seigaiha waves below a snow-capped peak, as in a woodblock print. */
