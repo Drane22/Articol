@@ -15,6 +15,9 @@ describe('share URL contract', () => {
     expect(getAlbumShareImagePath('123', 'us')).toBe('/album/123/opengraph-image?country=US');
     expect(getAlbumPosterPath('123', 'us')).toBe('/album/123/share-image?country=US');
     expect(getAlbumPosterPath('123', 'us', { size: 'story' })).toBe('/album/123/share-image?country=US&size=story');
+    expect(getAlbumPosterPath('123', 'us', { text: { heading: 'For Ana & Leo', hide: ['artist', 'brand'] } }))
+      .toBe('/album/123/share-image?country=US&heading=For+Ana+%26+Leo&hide=artist%2Cbrand');
+    expect(getAlbumPosterPath('123', 'us', { text: { heading: '', hide: [] } })).toBe('/album/123/share-image?country=US');
     expect(getAlbumPosterPath('123', 'us', {
       style: 'orbital-weave',
     })).toBe('/album/123/share-image?country=US&variant=palette&style=orbital-weave');

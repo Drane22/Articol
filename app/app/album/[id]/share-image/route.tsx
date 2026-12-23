@@ -1,6 +1,6 @@
 import { parsePaletteArtStyle } from '@/lib/paletteArtwork';
 import { posterHeaders, renderPoster } from '@/lib/poster';
-import { parsePosterFormat } from '@/lib/posterLayout';
+import { parsePosterFormat, parsePosterText } from '@/lib/posterLayout';
 import { getShareAlbumData, getSuppliedPaletteShareAlbumData, resolvePaletteShareAlbumData } from '@/lib/shareImageData';
 import { normalizeStorefront } from '@/lib/storefronts';
 
@@ -21,7 +21,7 @@ export async function GET(
   const album = paletteStyle
     ? await resolvePaletteShareAlbumData(id, country, getSuppliedPaletteShareAlbumData(searchParams, country))
     : await getShareAlbumData(id, country);
-  const poster = await renderPoster({ album, format: parsePosterFormat(searchParams.get('size')), paletteStyle, seed: id });
+  const poster = await renderPoster({ album, format: parsePosterFormat(searchParams.get('size')), paletteStyle, seed: id, text: parsePosterText(searchParams) });
 
   return new Response(new Uint8Array(poster.image), {
     headers: {

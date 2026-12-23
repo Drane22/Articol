@@ -1,6 +1,6 @@
 import { normalizeStorefront } from './storefronts';
 import type { PaletteArtInputColor, PaletteArtStyle } from './paletteArtwork';
-import type { PosterFormat } from './posterLayout';
+import type { PosterFormat, PosterText } from './posterLayout';
 
 interface FileShareNavigator {
   share?: (data?: ShareData) => Promise<void>;
@@ -20,6 +20,8 @@ export function getAlbumShareImagePath(id: string | number, country = 'PH'): str
 export interface PosterPathOptions {
   /** The shape of the file; a 4:5 post unless given. */
   size?: PosterFormat;
+  /** The reader's own title, and any lines taken off. */
+  text?: PosterText;
   /** Draws this scene; the album cover unless given. */
   style?: PaletteArtStyle;
   /** Lets a scene be drawn even when the catalog cannot be reached. */
@@ -39,6 +41,8 @@ export function getAlbumPosterPath(
   const storefront = normalizeStorefront(country);
   const params = new URLSearchParams({ country: storefront });
   if (options?.size && options.size !== 'post') params.set('size', options.size);
+  if (options?.text?.heading) params.set('heading', options.text.heading);
+  if (options?.text?.hide?.length) params.set('hide', options.text.hide.join(','));
   if (options?.style) {
     params.set('variant', 'palette');
     params.set('style', options.style);
