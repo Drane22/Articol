@@ -27,14 +27,15 @@ Recommendations are precomputed for every catalog album, 18 per mode.
 
 ### 🖼️ Generative Palette Art & Share Studio
 - **Generative Palette Editions**: Transform album color palettes into algorithmic visual art across 5 distinct styles:
-  - **Succulent Bloom**: Layered organic rosettes mapped to color salience and hue.
-  - **Cover Genome**: Translucent helical structures shaped by contrast and symmetry.
-  - **Chord Loom**: Dimensional woven textiles weighted by palette coverage.
-  - **Cover Pulse**: Sculpted topographic terrain reliefs driven by entropy and contrast.
-  - **Record Atlas**: Celestial orbital systems built from album lightness and chroma.
+  - **Succulent Bloom**: A rosette of petals on the golden angle, with the rarest colors at its heart.
+  - **Cover Genome**: The palette strung as beads on a double helix.
+  - **Chord Loom**: A twill cloth whose threads follow each color's coverage.
+  - **Cover Pulse**: Stacked ridgelines whose height follows the cover's contrast.
+  - **Record Atlas**: A planet ringed like the grooves of a record, with a band per color.
 - **Dual Format Output**:
   - **Portrait Card** (1080 × 1350, 4:5): Optimized for Instagram and mobile image sharing with native Web Share API support and local download fallback.
-  - **Social Link Preview** (1200 × 630): Open Graph and Twitter-compatible cards with embedded palette legends.
+  - **Social Link Preview** (1200 × 630): Open Graph and Twitter-compatible cards with the cover and its palette.
+- **Fast by design**: `sharp` draws the cards (`src/lib/shareCard.tsx`), and `next/og` sets only the text. The CDN keeps each finished card for a week, and the share dialog shows a live preview until the file arrives.
 
 ### 🌐 Catalog Search & Explore
 - **Catalog Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both. Store links follow the selected country storefront (`PH` default).
@@ -186,8 +187,8 @@ Because the catalog only changes on a reload, API responses are cached by the CD
 | `/api/lenses` | `GET` | Visible lenses with member counts and preview covers |
 | `/api/random` | `GET` | The id of one random catalog album (never cached) |
 | `/api/proxy-image` | `GET` | Image proxy for CORS-safe canvas work (Apple and Deezer CDNs) |
-| `/album/{id}/share-image` | `GET` | Dynamic portrait card (1080x1350) and generative palette art endpoint |
-| `/album/{id}/opengraph-image` | `GET` | Open Graph social card preview (1200x630) |
+| `/album/{id}/share-image` | `GET` | Portrait card (1080x1350 JPEG) with the cover, or palette art with `?variant=palette&style=` |
+| `/album/{id}/opengraph-image` | `GET` | Link preview card (1200x630 JPEG) |
 | `/sitemap.xml`, `/robots.txt` | `GET` | Every album page for search engines, rebuilt daily |
 
 Album ids are iTunes collection ids, or negative Deezer ids for albums iTunes does not carry.
