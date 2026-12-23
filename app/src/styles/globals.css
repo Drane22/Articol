@@ -407,7 +407,7 @@
 .why-match-comparison {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: clamp(1rem, 2.2vw, 2rem);
   container-type: inline-size;
   margin: 1.25rem 0 1.5rem;
@@ -446,6 +446,8 @@
 
 .why-match-comparison__versus {
   display: inline-flex;
+  /* Level with the middle of the covers, below their labels. */
+  margin-top: calc(1.4rem + min(34cqw, clamp(7.5rem, 22dvh, 14.5rem)) / 2 - 1rem);
   width: 2rem;
   height: 2rem;
   align-items: center;
@@ -548,6 +550,7 @@
 }
 
 .why-match-story__verdict span {
+  flex: none;
   color: var(--text-primary);
   font-weight: 650;
 }
@@ -555,9 +558,7 @@
 .why-match-story__verdict small {
   min-width: 0;
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.6875rem;
 }
 
 .why-match-score {
@@ -763,6 +764,10 @@
 
   .why-match-comparison__cover {
     width: min(100%, 31cqw, 12.25rem);
+  }
+
+  .why-match-comparison__versus {
+    margin-top: calc(1.4rem + min(31cqw, 12.25rem) / 2 - 1rem);
   }
 
   .why-match-comparison__meta {
@@ -1593,6 +1598,36 @@
 
 .artwork-focus-dialog__image img {
   object-fit: contain;
+}
+
+/* A phone on its side: the cover takes the full height, its name beside it. */
+@media (max-width: 1023px) and (max-height: 480px) {
+  .share-dialog-backdrop:has(.artwork-focus-dialog) {
+    top: 0;
+    z-index: 60;
+    padding: 0;
+  }
+
+  .artwork-focus-dialog {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .artwork-focus-dialog__content {
+    height: 100%;
+    flex-direction: row-reverse;
+    justify-content: center;
+    padding: 0.5rem 1rem;
+  }
+
+  .artwork-focus-dialog__header { flex: 1 1 0; }
+
+  .artwork-focus-dialog__image {
+    width: calc(100dvh - 1.25rem);
+    max-width: 65%;
+    flex: none;
+  }
 }
 
 .why-match-comparison__link {
