@@ -16,7 +16,7 @@ import { PaletteDepth } from '@/components/PaletteDepth';
 import { useCountry } from '@/components/CountryProvider';
 import { deezerAlbumUrl, getStorefront, storeUrlForStorefront } from '@/lib/storefronts';
 import { prefetchPoster } from '@/lib/posterAssets';
-import { getAbsoluteUrl, getAlbumPortraitShareImagePath, getAlbumShareFilename, getAlbumSharePath } from '@/lib/share';
+import { getAbsoluteUrl, getAlbumPosterPath, getAlbumShareFilename, getAlbumSharePath } from '@/lib/share';
 import { DEFAULT_PALETTE_DISPLAY_LIMIT, limitPalette, type PaletteDisplayLimit } from '@/lib/palette';
 import { toggleSavedAlbum, useSavedAlbums } from '@/lib/savedAlbums';
 import { recordRecentAlbum } from '@/lib/recentAlbums';
@@ -151,9 +151,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   };
 
   const sharePath = getAlbumSharePath(id, country);
-  const portraitImagePath = getAlbumPortraitShareImagePath(id, country);
   const shareUrl = shareOrigin ? getAbsoluteUrl(sharePath, shareOrigin) : sharePath;
-  const portraitImageUrl = shareOrigin ? getAbsoluteUrl(portraitImagePath, shareOrigin) : portraitImagePath;
 
   const handleShare = () => {
     setIsShareOpen(true);
@@ -162,7 +160,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   // Reaching for the button is enough to start loading the dialog and card.
   const prepareShare = () => {
     void loadShareCardModal();
-    prefetchPoster(portraitImageUrl, getAlbumShareFilename(album.title, album.artistName));
+    prefetchPoster(getAlbumPosterPath(album.id, album.country), getAlbumShareFilename(album.title, album.artistName, 'cover-post'));
   };
 
   const handleCopyShare = useCallback(async (): Promise<boolean> => {
@@ -466,7 +464,6 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
         {isShareOpen && (
           <ShareCardModal
             album={album}
-            portraitImageUrl={portraitImageUrl}
             copied={copiedShare}
             onCopyLink={handleCopyShare}
             onClose={() => setIsShareOpen(false)}

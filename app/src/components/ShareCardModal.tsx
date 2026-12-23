@@ -2,29 +2,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, LoaderCircle, Share2, X } from 'lucide-react';
-import { CoverArtwork } from '@/components/CoverArtwork';
 import { DialogFrame } from '@/components/DialogFrame';
-import { PaletteArtCanvas } from '@/components/PaletteArtCanvas';
-import {
-  buildPaletteArtModel,
-  PALETTE_ART_STYLES,
-  parsePaletteInputColors,
-  type PaletteArtStyle,
-} from '@/lib/paletteArtwork';
+import { PALETTE_ART_STYLES, parsePaletteInputColors, type PaletteArtStyle } from '@/lib/paletteArtwork';
 import { fetchPosterFile, prefetchPoster } from '@/lib/posterAssets';
-import {
-  getAlbumPortraitShareImagePath,
-  getAlbumShareFilename,
-  isShareCancellation,
-  supportsNativeFileShare,
-} from '@/lib/share';
-import { getShareGround, getShareTitleSize, truncateText } from '@/lib/shareLayout';
+import { DOWNLOAD_FORMATS, getPosterGround, POSTER_FORMATS, type DownloadFormat, type PosterFormat } from '@/lib/posterLayout';
+import { getAlbumPosterPath, getAlbumShareFilename, isShareCancellation, supportsNativeFileShare } from '@/lib/share';
 import type { Album } from '@/lib/types';
 
 interface ShareCardModalProps {
   album: Album;
-  /** Address of the cover card. */
-  portraitImageUrl: string;
   copied: boolean;
   onCopyLink: () => Promise<boolean>;
   onClose: () => void;
@@ -32,12 +18,19 @@ interface ShareCardModalProps {
 
 type Design = 'cover' | PaletteArtStyle;
 
-interface ReadyCard { design: Design; file: File; previewUrl: string }
+interface ReadyPoster { url: string; file: File; previewUrl: string }
 
 const DESIGNS: Array<{ id: Design; label: string; description: string }> = [
-  { id: 'cover', label: 'Album cover', description: 'The original cover on a ground taken from its colors' },
+  { id: 'cover', label: 'Album cover', description: 'The original sleeve, edge to edge' },
   ...PALETTE_ART_STYLES,
 ];
+
+const SIZE_LABELS: Record<DownloadFormat, { label: string; detail: string; use: string }> = {
+  post: { label: 'Post', detail: '4:5', use: 'for a feed' },
+  story: { label: 'Phone', detail: '9:16', use: 'for a story or a phone wallpaper' },
+  print: { label: 'Print', detail: '8 × 10 in', use: 'sharp enough to frame' },
+  desktop: { label: 'Desktop', detail: '16:9', use: 'for a computer wallpaper' },
+};
 
 function downloadFile(file: File) {
   const objectUrl = URL.createObjectURL(file);
@@ -52,103 +45,76 @@ function downloadFile(file: File) {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
-/** Draws the card in the page at once, laid out like the file that replaces it. */
-function CardPreview({ album, design }: { album: Album; design: Design }) {
-  const palette = parsePaletteInputColors(album.dominantPalette);
-  const { ground, ink, muted } = getShareGround(palette, design === 'cover' ? 'cover' : 'palette');
-  const { colors } = buildPaletteArtModel(palette, '', 'chromatic-bloom');
-  return (
-    <div className="share-card" style={{ backgroundColor: ground, color: ink }} aria-hidden="true">
-      <div className="share-card__art">
-        {design === 'cover'
-          ? <CoverArtwork src={album.artworkUrl} alt="" sizes="(max-width: 767px) 60vw, 380px" priority />
-          : <PaletteArtCanvas colors={palette} artStyle={design} seed={album.id} visualFeatures={album.visualFeatures} />}
-      </div>
-      <div className="share-card__strip">
-        {colors.map((color) => (
-          <span key={color.index} style={{ backgroundColor: color.sourceHex, flexGrow: Math.max(0.05, color.normalizedWeight) }} />
-        ))}
-      </div>
-      <div className="share-card__text">
-        <p className="share-card__title" style={{ fontSize: `${getShareTitleSize(album.title, 'portrait') / 10.8}cqw` }}>{truncateText(album.title)}</p>
-        <p className="share-card__artist">{album.artistName}</p>
-        <p className="share-card__meta" style={{ color: muted }}><span>{album.releaseYear || ''}</span><span>articol</span></p>
-      </div>
-    </div>
-  );
-}
-
-export function ShareCardModal({ album, portraitImageUrl, copied, onCopyLink, onClose }: ShareCardModalProps) {
+export function ShareCardModal({ album, copied, onCopyLink, onClose }: ShareCardModalProps) {
   const [design, setDesign] = useState<Design>('cover');
-  const [ready, setReady] = useState<ReadyCard | null>(null);
-  const [failed, setFailed] = useState<Design | null>(null);
+  const [size, setSize] = useState<DownloadFormat>('post');
+  const [ready, setReady] = useState<ReadyPoster | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [isSharing, setIsSharing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
   const palette = useMemo(() => parsePaletteInputColors(album.dominantPalette), [album.dominantPalette]);
-  const cards = useMemo(() => Object.fromEntries(DESIGNS.map(({ id }) => [id, id === 'cover'
-    ? { url: portraitImageUrl, filename: getAlbumShareFilename(album.title, album.artistName) }
-    : {
-      url: getAlbumPortraitShareImagePath(album.id, album.country, {
-        variant: 'palette',
-        style: id,
-        album: { title: album.title, artistName: album.artistName, releaseYear: album.releaseYear, palette },
-      }),
-      filename: getAlbumShareFilename(album.title, album.artistName, id),
-    }])) as Record<Design, { url: string; filename: string }>, [album, palette, portraitImageUrl]);
+  const { ground } = useMemo(() => getPosterGround(palette), [palette]);
+  const posterUrl = (style: Design, format: PosterFormat) => getAlbumPosterPath(album.id, album.country, {
+    size: format,
+    ...(style !== 'cover' && {
+      style,
+      album: { title: album.title, artistName: album.artistName, releaseYear: album.releaseYear, palette },
+    }),
+  });
+  const posterFilename = (style: Design, format: DownloadFormat) => (
+    getAlbumShareFilename(album.title, album.artistName, `${style}-${format}`)
+  );
 
-  const { url, filename } = cards[design];
+  const url = posterUrl(design, size);
+  const filename = posterFilename(design, size);
   const current = DESIGNS.find((option) => option.id === design)!;
-  const card = ready?.design === design ? ready : null;
-  const hasFailed = failed === design;
+  const { width, height } = POSTER_FORMATS[size];
+  const poster = ready?.url === url ? ready : null;
+  const hasFailed = failedUrl === url;
 
   useEffect(() => {
     let isCurrent = true;
-    setFailed(null);
+    setFailedUrl(null);
     fetchPosterFile(url, filename)
       .then((file) => {
         if (!isCurrent) return;
         const previousUrl = previewUrlRef.current;
         previewUrlRef.current = URL.createObjectURL(file);
         if (previousUrl) URL.revokeObjectURL(previousUrl);
-        setReady({ design, file, previewUrl: previewUrlRef.current });
+        setReady({ url, file, previewUrl: previewUrlRef.current });
       })
       .catch(() => {
-        if (isCurrent) setFailed(design);
+        if (isCurrent) setFailedUrl(url);
       });
     return () => { isCurrent = false; };
-  }, [attempt, design, filename, url]);
+  }, [attempt, filename, url]);
 
   useEffect(() => () => {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     previewUrlRef.current = null;
   }, []);
 
-  const chooseDesign = (next: Design) => {
-    setMessage(null);
-    setDesign(next);
-  };
-
   const handleShare = async () => {
-    if (!card) return;
+    if (!poster) return;
     setMessage(null);
-    if (!supportsNativeFileShare(navigator, [card.file])) {
-      downloadFile(card.file);
+    if (!supportsNativeFileShare(navigator, [poster.file])) {
+      downloadFile(poster.file);
       setMessage('Image downloaded. Post it from your photos or files.');
       return;
     }
     setIsSharing(true);
     try {
       await navigator.share({
-        files: [card.file],
+        files: [poster.file],
         title: `${album.title} - ${album.artistName}`,
         text: `${album.title} by ${album.artistName}, found on Articol.`,
       });
     } catch (error) {
       if (!isShareCancellation(error)) {
-        downloadFile(card.file);
+        downloadFile(poster.file);
         setMessage('The share sheet did not open, so the image was downloaded.');
       }
     } finally {
@@ -157,8 +123,8 @@ export function ShareCardModal({ album, portraitImageUrl, copied, onCopyLink, on
   };
 
   const handleDownload = () => {
-    if (!card) return;
-    downloadFile(card.file);
+    if (!poster) return;
+    downloadFile(poster.file);
     setMessage('Image downloaded.');
   };
 
@@ -178,46 +144,82 @@ export function ShareCardModal({ album, portraitImageUrl, copied, onCopyLink, on
           </header>
 
           <div className="share-studio__body">
-            <div className="share-studio__preview" aria-busy={!card && !hasFailed}>
-              <CardPreview album={album} design={design} />
-              {card && (
-                <img
-                  key={card.previewUrl}
-                  src={card.previewUrl}
-                  alt={`${current.label} share card for ${album.title} by ${album.artistName}`}
-                  className="share-studio__image"
-                />
-              )}
+            <div className="share-studio__stage">
+              <div
+                className="share-studio__preview"
+                style={{ '--ratio': width / height, backgroundColor: ground } as React.CSSProperties}
+                aria-busy={!poster && !hasFailed}
+              >
+                {poster ? (
+                  <img
+                    key={poster.previewUrl}
+                    src={poster.previewUrl}
+                    alt={`${current.label} poster for ${album.title} by ${album.artistName}`}
+                    className="share-studio__image"
+                  />
+                ) : (
+                  <>
+                    {/* The small poster stands in, softly, until the full file arrives. */}
+                    <img key={design} src={posterUrl(design, 'thumb')} alt="" className="share-studio__image share-studio__image--waiting" />
+                    {!hasFailed && <LoaderCircle className="share-studio__spinner animate-spin" strokeWidth={1.5} aria-hidden="true" />}
+                  </>
+                )}
+              </div>
             </div>
 
-            <fieldset className="share-studio__designs" disabled={isSharing}>
-              <legend>Design</legend>
-              <div className="share-studio__options">
-                {DESIGNS.map((option) => (
-                  <label
-                    key={option.id}
-                    className="share-option"
-                    onPointerEnter={() => prefetchPoster(cards[option.id].url, cards[option.id].filename)}
-                  >
-                    <input
-                      type="radio"
-                      name="share-design"
-                      value={option.id}
-                      checked={design === option.id}
-                      onChange={() => chooseDesign(option.id)}
-                      className="sr-only"
-                    />
-                    <span className="share-option__preview" aria-hidden="true">
-                      {option.id === 'cover'
-                        ? <CoverArtwork src={album.artworkUrl} alt="" sizes="96px" priority />
-                        : <PaletteArtCanvas colors={palette} artStyle={option.id} seed={album.id} visualFeatures={album.visualFeatures} />}
-                    </span>
-                    <span className="share-option__label">{option.label}</span>
-                  </label>
-                ))}
-              </div>
-              <p className="share-studio__description">{current.description}.</p>
-            </fieldset>
+            <div className="share-studio__choices">
+              <fieldset disabled={isSharing}>
+                <legend>Size</legend>
+                <div className="share-studio__sizes">
+                  {DOWNLOAD_FORMATS.map((format) => (
+                    <label key={format} className="share-size">
+                      <input
+                        type="radio"
+                        name="share-size"
+                        value={format}
+                        checked={size === format}
+                        onChange={() => { setMessage(null); setSize(format); }}
+                        className="sr-only"
+                      />
+                      <span className="share-size__label">{SIZE_LABELS[format].label}</span>
+                      <span className="share-size__detail">{SIZE_LABELS[format].detail}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="share-studio__designs" disabled={isSharing}>
+                <legend>Design</legend>
+                <div className="share-studio__options">
+                  {DESIGNS.map((option) => (
+                    <label
+                      key={option.id}
+                      className="share-option"
+                      onPointerEnter={(event) => {
+                        // A finger dragging the row is not asking for every poster it touches.
+                        if (event.pointerType === 'mouse' && size !== 'print') prefetchPoster(posterUrl(option.id, size), posterFilename(option.id, size));
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="share-design"
+                        value={option.id}
+                        checked={design === option.id}
+                        onChange={() => { setMessage(null); setDesign(option.id); }}
+                        className="sr-only"
+                      />
+                      <span className="share-option__preview" style={{ backgroundColor: ground }} aria-hidden="true">
+                        <img src={posterUrl(option.id, 'thumb')} alt="" width={POSTER_FORMATS.thumb.width} height={POSTER_FORMATS.thumb.height} loading="lazy" decoding="async" />
+                      </span>
+                      <span className="share-option__label">{option.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="share-studio__description">
+                  {current.description}. {width} × {height} pixels, {SIZE_LABELS[size].use}.
+                </p>
+              </fieldset>
+            </div>
           </div>
 
           <footer className="share-studio__footer">
@@ -227,20 +229,20 @@ export function ShareCardModal({ album, portraitImageUrl, copied, onCopyLink, on
                   <span>The image could not be made. The album link still works.</span>
                   <button type="button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
                 </>
-              ) : message}
+              ) : message ?? (!poster && size === 'print' ? 'Drawing the print. This takes a few seconds.' : null)}
             </p>
             <div className="share-studio__actions">
-              <button type="button" onClick={() => void handleShare()} disabled={!card || isSharing} className="premium-button premium-button--primary">
-                {!card && !hasFailed
+              <button type="button" onClick={() => void handleShare()} disabled={!poster || isSharing} className="premium-button premium-button--primary">
+                {!poster && !hasFailed
                   ? <LoaderCircle className="h-4 w-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
                   : <Share2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />}
                 <span>Share image</span>
               </button>
-              <button type="button" onClick={handleDownload} disabled={!card || isSharing} className="premium-button premium-button--secondary">
+              <button type="button" onClick={handleDownload} disabled={!poster || isSharing} className="premium-button premium-button--secondary">
                 <Download className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 <span>Download</span>
               </button>
-              <button type="button" onClick={() => void handleCopyLink()} className="premium-button premium-button--secondary">
+              <button type="button" onClick={() => void handleCopyLink()} className="premium-button premium-button--secondary share-studio__copy">
                 {copied ? <Check className="h-4 w-4 theme-success" strokeWidth={1.5} aria-hidden="true" /> : <Copy className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />}
                 <span aria-live="polite">{copied ? 'Copied' : 'Copy link'}</span>
               </button>

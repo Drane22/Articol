@@ -790,7 +790,7 @@
 }
 
 .share-studio {
-  width: min(58rem, 100%);
+  width: min(64rem, 100%);
 }
 
 /* DialogFrame's wrapper: header and actions stay, the middle scrolls. */
@@ -833,14 +833,25 @@
   overscroll-behavior: contain;
 }
 
+.share-studio {
+  --stage-height: min(38rem, calc(100dvh - var(--app-header-height, 4rem) - 13rem));
+}
+
+/* The stage keeps its height, so the controls stay put when the shape changes. */
+.share-studio__stage {
+  container-type: inline-size;
+  display: grid;
+  height: var(--stage-height);
+  flex: none;
+  place-items: center;
+}
+
 .share-studio__preview {
   position: relative;
-  width: min(100%, calc((100dvh - var(--app-header-height, 4rem) - 13rem) * 0.8));
-  aspect-ratio: 4 / 5;
-  flex: none;
-  justify-self: center;
+  width: min(100cqw, calc(var(--stage-height) * var(--ratio)));
+  aspect-ratio: var(--ratio);
   overflow: hidden;
-  border-radius: 0.75rem;
+  border-radius: 0.6rem;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 
@@ -849,117 +860,118 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
   animation: share-image-in 180ms ease-out;
+}
+
+.share-studio__image--waiting {
+  filter: blur(6px);
+  transform: scale(1.04);
+}
+
+.share-studio__spinner {
+  position: absolute;
+  inset: 0;
+  width: 2rem;
+  height: 2rem;
+  margin: auto;
+  color: #fff;
 }
 
 @keyframes share-image-in {
   from { opacity: 0; }
 }
 
-/* The live preview repeats the 1080 x 1350 layout of src/lib/shareCard.tsx. */
-.share-card {
-  position: absolute;
-  inset: 0;
-  container-type: inline-size;
-}
-
-.share-card__art {
-  position: absolute;
-  top: 5.33%;
-  left: 6.67%;
-  width: 86.67%;
-  aspect-ratio: 1;
-}
-
-.share-card__art > svg,
-.share-option__preview > svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.share-card__strip {
-  position: absolute;
-  top: 76.74%;
-  left: 6.67%;
-  display: flex;
-  width: 86.67%;
-  height: 1.63%;
-}
-
-.share-card__text {
-  position: absolute;
-  inset: 80.44% 6.67% 4.74%;
-  display: flex;
-  flex-direction: column;
-  font-weight: 600;
-}
-
-.share-card__title {
-  font-family: var(--font-newsreader), Georgia, serif;
-  font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.022em;
-}
-
-.share-card__artist {
-  overflow: hidden;
-  margin-top: 0.93cqw;
-  font-size: 3.15cqw;
-  line-height: 1.25;
-  opacity: 0.86;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.share-card__meta {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin-top: auto;
-  font-size: 2.6cqw;
-  line-height: 1.1;
-}
-
-.share-card__meta span:last-child {
-  font-family: var(--font-newsreader), Georgia, serif;
-  font-size: 3.15cqw;
-  font-weight: 500;
-}
-
-.share-studio__designs {
+.share-studio__choices {
+  display: grid;
   min-width: 0;
+  gap: 1.25rem;
 }
 
-.share-studio__designs legend {
+.share-studio__choices legend {
   margin-bottom: 0.65rem;
   color: var(--text-primary);
   font-size: 0.875rem;
   font-weight: 600;
 }
 
+.share-studio__sizes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.share-size {
+  position: relative;
+  display: grid;
+  min-height: 3.25rem;
+  align-content: center;
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  text-align: center;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color 160ms ease;
+}
+
+.share-size:hover {
+  border-color: var(--text-muted);
+}
+
+.share-size:has(:checked) {
+  border-color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--text-primary);
+}
+
+.share-size:has(:focus-visible) {
+  outline: 3px solid var(--accent-info);
+  outline-offset: 2px;
+}
+
+.share-size__label {
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.share-size__detail {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.share-studio__designs {
+  min-width: 0;
+}
+
 .share-studio__options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
 .share-option {
+  position: relative;
   display: grid;
+  align-content: start;
   gap: 0.4rem;
   min-width: 0;
   cursor: pointer;
 }
 
 .share-option__preview {
-  position: relative;
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 5;
   overflow: hidden;
-  border-radius: 0.6rem;
-  background: #11131a;
+  border-radius: 0.5rem;
   outline: 2px solid transparent;
   outline-offset: 2px;
   transition: outline-color 160ms ease;
+}
+
+.share-option__preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .share-option:hover .share-option__preview {
@@ -1084,26 +1096,57 @@
     padding: 0.25rem 1rem 1rem;
   }
 
-  .share-studio__preview {
-    width: min(100%, 36dvh);
-    align-self: center;
+  .share-studio {
+    --stage-height: 36dvh;
   }
 
+  .share-studio__choices {
+    gap: 0.9rem;
+  }
+
+  .share-studio__choices legend {
+    margin-bottom: 0.4rem;
+  }
+
+  .share-size {
+    min-height: 2.75rem;
+  }
+
+  /* One sideways row keeps the poster in sight while choosing. */
   .share-studio__options {
-    gap: 0.65rem 0.6rem;
+    display: flex;
+    margin-inline: -1rem;
+    padding: 4px 1rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .share-option {
+    width: 5.5rem;
+    flex: none;
   }
 
   .share-studio__footer {
     padding-inline: 1rem;
   }
 
-  .share-studio__actions .premium-button--primary {
-    grid-column: 1 / -1;
+  /* One row: copying the link keeps only its icon in view. */
+  .share-studio__actions {
+    grid-template-columns: 1fr 1fr 3rem;
+    gap: 0.5rem;
   }
 
-  .share-studio__actions {
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
+  .share-studio__actions .premium-button {
+    padding-inline: 0.4rem;
+  }
+
+  .share-studio__copy span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .why-match-dialog__content {
@@ -1253,9 +1296,8 @@
     align-items: start;
   }
 
-  .share-studio__preview {
-    width: min(100%, 60dvh);
-    justify-self: center;
+  .share-studio {
+    --stage-height: 58dvh;
   }
 
   .share-studio__footer {
@@ -1269,10 +1311,6 @@
   .share-studio__actions .premium-button {
     min-height: 2.75rem;
     padding-block: 0.4rem;
-  }
-
-  .share-studio__actions .premium-button--primary {
-    grid-column: auto;
   }
 }
 

@@ -20,7 +20,6 @@ const album = {
 const markup = renderToStaticMarkup(
   <ShareCardModal
     album={album}
-    portraitImageUrl="/album/123/share-image?country=PH"
     copied={false}
     onCopyLink={async () => true}
     onClose={() => undefined}
@@ -28,17 +27,15 @@ const markup = renderToStaticMarkup(
 );
 
 describe('ShareCardModal', () => {
-  it('shows the card before the finished image arrives', () => {
-    expect(markup).toContain('class="share-card"');
-    expect(markup).toContain('cover/600x600bb.jpg');
-    expect(markup).toContain('Test Artist');
-    expect(markup).toContain('background-color:#071e22');
-    expect(markup).toContain('background-color:#f4c095');
+  it('shows a small poster while the full file is drawn', () => {
+    expect(markup).toContain('share-studio__image--waiting');
+    expect(markup).toMatch(/src="\/album\/123\/share-image\?country=PH&amp;size=thumb"/);
   });
 
-  it('offers the cover and the five art styles in one choice', () => {
-    expect(markup.match(/type="radio"/g)).toHaveLength(6);
-    expect(markup.match(/checked=""/g)).toHaveLength(1);
+  it('offers the cover, ten scenes and four sizes', () => {
+    expect(markup.match(/name="share-design"/g)).toHaveLength(11);
+    expect(markup.match(/name="share-size"/g)).toHaveLength(4);
+    expect(markup.match(/checked=""/g)).toHaveLength(2);
   });
 
   it('waits for the image before sharing it, but not to copy the link', () => {
