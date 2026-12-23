@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { contrastRatio } from './helpers/contrast';
 import { posterHeaders, renderPoster } from '../src/lib/poster';
-import { fitTitle, getPosterGround, getPosterLayout, parsePosterFormat, POSTER_FORMATS, TITLE_LEADING, type PosterFormat } from '../src/lib/posterLayout';
+import { fitTitle, getPosterGround, getPosterLayout, parsePosterFormat, parsePosterText, POSTER_FORMATS, POSTER_PARTS, TITLE_LEADING, type PosterFormat } from '../src/lib/posterLayout';
 import type { ShareAlbumData } from '../src/lib/shareImageData';
 
 const album: ShareAlbumData = {
@@ -67,6 +67,14 @@ describe('posters', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each(['post', 'desktop'] as const)('prints no words on a %s with every line taken off', async (format) => {
+    await serveCover('#200000');
+    const plain = await renderPoster({ album, format, seed: '1', text: { hide: POSTER_PARTS } });
+    const branded = await renderPoster({ album, format, seed: '1', text: { hide: ['title', 'artist'] } });
+    expect((await sharp(plain.image).stats()).channels[1].max).toBeLessThan(120);
+    expect((await sharp(branded.image).stats()).channels[1].max).toBeGreaterThan(200);
+  });
+
   it('does not let a poster without its cover stay in the cache', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('gone', { status: 404 })));
     const poster = await renderPoster({ album, format: 'post', seed: '1' });
@@ -94,6 +102,29 @@ describe('poster layout', () => {
     const { lines } = fitTitle('A Different Kind Of Human - Step 2', 944, 330, 224);
     expect(lines.at(-1)!.length).toBeGreaterThan(5);
     expect(lines.join(' ')).toBe('A Different Kind Of Human - Step 2');
+  });
+
+  it('prints the reader\'s own title and closes the gap of a missing line', () => {
+    const full = getPosterLayout('post', 'IGOR', 'Tyler', 'palette');
+    const own = getPosterLayout('post', 'IGOR', 'Tyler', 'palette', { heading: 'Our song' });
+    const noArtist = getPosterLayout('post', 'IGOR', 'Tyler', 'palette', { hide: ['artist'] });
+    const none = getPosterLayout('post', 'IGOR', 'Tyler', 'palette', { hide: POSTER_PARTS });
+    expect(own.title.lines.join(' ')).toBe('Our song');
+    expect(noArtist.textHeight).toBeLessThan(full.textHeight);
+    expect(none.textHeight).toBe(0);
+    expect(none.cy).toBe(none.h / 2);
+  });
+
+  it('reads the wording from a link and ignores what it does not know', () => {
+    expect(parsePosterText(new URLSearchParams('heading=%20Hi%20&hide=brand,foo,title'))).toEqual({ heading: 'Hi', hide: ['title', 'brand'] });
+    expect(parsePosterText(new URLSearchParams(`heading=${'x'.repeat(300)}`)).heading).toHaveLength(90);
+    expect(parsePosterText(new URLSearchParams())).toEqual({ heading: undefined, hide: [] });
+  });
+
+  it('never breaks a line inside an emoji', () => {
+    const { lines } = fitTitle('🎧🎸🥁🎹🎷🎺🎻🪕🎤🎼🎵🎶', 500, 400, 224);
+    expect(lines.join('')).toBe('🎧🎸🥁🎹🎷🎺🎻🪕🎤🎼🎵🎶');
+    expect(lines.every((line) => line.isWellFormed())).toBe(true);
   });
 
   it('respects the height it is given', () => {
