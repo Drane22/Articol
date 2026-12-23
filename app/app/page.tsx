@@ -69,7 +69,7 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [query, scope]);
 
-  const [spotlight, setSpotlight] = useState<AlbumSummary[]>([]);
+  const [spotlight, setSpotlight] = useState<AlbumSummary[]>(lastSpotlight);
   const [spotlightError, setSpotlightError] = useState(false);
   const [spotlightRetry, setSpotlightRetry] = useState(0);
   useEffect(() => {
@@ -106,7 +106,7 @@ export default function HomePage() {
         <h1 className="text-4xl sm:text-6xl font-serif font-normal tracking-tight text-[var(--text-primary)] leading-[1.1] text-balance">
           Find records by the way they look.
         </h1>
-        <p className="text-base sm:text-lg text-[var(--text-muted)] font-sans max-w-2xl mx-auto leading-relaxed">
+        <p className="text-base sm:text-lg text-[var(--text-muted)] font-sans max-w-2xl mx-auto leading-relaxed text-balance">
           Search an album, study its artwork, and discover records with a similar visual language.
         </p>
 
@@ -181,9 +181,14 @@ export default function HomePage() {
               <p className="text-sm">No albums found matching “{query.trim()}”</p>
               <p className="text-xs">
                 {scope === 'all'
-                  ? 'The catalog holds well-known albums only. Try the artist’s name, or browse Explore.'
-                  : 'Try searching by “All” instead.'}
+                  ? 'The catalog holds well-known albums only. Try the artist’s name, or browse the covers.'
+                  : 'This search looks at one field only.'}
               </p>
+              <div className="pt-3">
+                {scope === 'all'
+                  ? <Link href="/explore" className="premium-button premium-button--secondary">Explore covers</Link>
+                  : <button type="button" onClick={() => setScope('all')} className="premium-button premium-button--secondary">Search all fields</button>}
+              </div>
             </div>
           ) : (
             <div className="recommendation-grid">

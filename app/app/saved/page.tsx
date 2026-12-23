@@ -59,7 +59,7 @@ export default function SavedPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border-color)] pb-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[var(--border-color)] pb-6">
         <div className="space-y-2">
           <div className="flex items-center space-x-2 text-xs font-mono uppercase theme-success">
             <Bookmark className="w-4 h-4" />
@@ -73,7 +73,7 @@ export default function SavedPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" aria-label="Saved covers file" onChange={(event) => {
             void handleImport(event.target.files?.[0]);
             // Let the same file be chosen again.
