@@ -1,141 +1,58 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import type { Album } from './types';
+import { createAlbumListStore, parseStoredAlbums, toStoredAlbum, type StoredAlbum } from './albumListStore';
 
-export type SavedAlbum = Pick<
-  Album,
-  'itunesCollectionId' | 'title' | 'artistName' | 'genre' | 'releaseYear' | 'artworkUrl'
-> & { dominantPalette: Array<{ hex: string }> };
+export type SavedAlbum = StoredAlbum;
+export const parseSavedAlbums = parseStoredAlbums;
 
-const STORAGE_KEY = 'articol_saved_albums';
-const EMPTY: SavedAlbum[] = [];
-const listeners = new Set<() => void>();
-let snapshot: SavedAlbum[] = EMPTY;
-let initialized = false;
-let listeningToStorage = false;
+const store = createAlbumListStore('articol_saved_albums');
 
-export function toSavedAlbum(album: SavedAlbum): SavedAlbum {
-  return {
-    itunesCollectionId: album.itunesCollectionId,
-    title: album.title,
-    artistName: album.artistName,
-    genre: album.genre,
-    releaseYear: album.releaseYear,
-    artworkUrl: album.artworkUrl,
-    dominantPalette: (album.dominantPalette || []).slice(0, 5).map(({ hex }) => ({ hex })),
-  };
-}
-
-export function parseSavedAlbums(raw: string | null): SavedAlbum[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const albums = new Map<number, SavedAlbum>();
-    for (const item of parsed) {
-      if (!item || typeof item !== 'object') continue;
-      const album = item as Record<string, unknown>;
-      const id = Number(album.itunesCollectionId);
-      if (!Number.isSafeInteger(id) || id <= 0 || typeof album.title !== 'string' ||
-        typeof album.artistName !== 'string' || typeof album.artworkUrl !== 'string') continue;
-      const palette = Array.isArray(album.dominantPalette)
-        ? album.dominantPalette.flatMap((color: unknown) => {
-            if (!color || typeof color !== 'object') return [];
-            const hex = (color as { hex?: unknown }).hex;
-            return typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? [{ hex }] : [];
-          })
-        : [];
-      albums.set(id, {
-        itunesCollectionId: id,
-        title: album.title,
-        artistName: album.artistName,
-        genre: typeof album.genre === 'string' ? album.genre : 'Music',
-        releaseYear: Number.isFinite(Number(album.releaseYear)) ? Number(album.releaseYear) : 0,
-        artworkUrl: album.artworkUrl,
-        dominantPalette: palette.slice(0, 5),
-      });
-    }
-    return Array.from(albums.values());
-  } catch {
-    return [];
-  }
-}
-
-function readStorage(): SavedAlbum[] {
-  try {
-    return parseSavedAlbums(window.localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return [];
-  }
-}
-
-function ensureLoaded(): void {
-  if (initialized || typeof window === 'undefined') return;
-  snapshot = readStorage();
-  initialized = true;
-}
-
-function publish(next: SavedAlbum[]): void {
-  snapshot = next;
-  listeners.forEach((listener) => listener());
-}
-
-function onStorage(event: StorageEvent): void {
-  if (event.key === STORAGE_KEY || event.key === null) publish(readStorage());
-}
-
-export function subscribeSavedAlbums(listener: () => void): () => void {
-  ensureLoaded();
-  if (listeners.size === 0) {
-    const latest = readStorage();
-    if (JSON.stringify(latest) !== JSON.stringify(snapshot)) snapshot = latest;
-  }
-  listeners.add(listener);
-  if (!listeningToStorage) {
-    window.addEventListener('storage', onStorage);
-    listeningToStorage = true;
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && listeningToStorage) {
-      window.removeEventListener('storage', onStorage);
-      listeningToStorage = false;
-    }
-  };
-}
-
-export function getSavedAlbums(): SavedAlbum[] {
-  ensureLoaded();
-  return snapshot;
-}
+export const subscribeSavedAlbums = store.subscribe;
+export const getSavedAlbums = store.get;
+export const clearSavedAlbums = store.clear;
 
 export function useSavedAlbums(): SavedAlbum[] {
-  return useSyncExternalStore(subscribeSavedAlbums, getSavedAlbums, () => EMPTY);
+  return useSyncExternalStore(store.subscribe, store.get, store.getServer);
 }
 
 export function toggleSavedAlbum(album: SavedAlbum): boolean {
-  ensureLoaded();
-  const exists = snapshot.some((saved) => saved.itunesCollectionId === album.itunesCollectionId);
-  const next = exists
-    ? snapshot.filter((saved) => saved.itunesCollectionId !== album.itunesCollectionId)
-    : [...snapshot, toSavedAlbum(album)];
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    publish(next);
-    return true;
-  } catch {
-    return false;
-  }
+  const current = store.get();
+  const exists = current.some((saved) => saved.itunesCollectionId === album.itunesCollectionId);
+  return store.set(exists
+    ? current.filter((saved) => saved.itunesCollectionId !== album.itunesCollectionId)
+    : [...current, toStoredAlbum(album)]);
 }
 
-export function clearSavedAlbums(): boolean {
-  ensureLoaded();
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-    publish(EMPTY);
-    return true;
-  } catch {
-    return false;
-  }
+/** The saved list as the JSON file `importSavedAlbums` reads back. */
+export function exportSavedAlbums(albums: SavedAlbum[]): string {
+  return JSON.stringify(albums, null, 2);
+}
+
+/** Adds the albums of an exported file to the list, keeping what is already
+ * saved. Returns how many were added, or null when the file has no valid
+ * album or the browser cannot store the list. */
+export function importSavedAlbums(raw: string): number | null {
+  const incoming = parseStoredAlbums(raw);
+  if (!incoming.length) return null;
+  const current = store.get();
+  const known = new Set(current.map((album) => album.itunesCollectionId));
+  const added = incoming.filter((album) => !known.has(album.itunesCollectionId));
+  if (!added.length) return 0;
+  return store.set([...current, ...added]) ? added.length : null;
+}
+
+export type SavedSort = 'recent' | 'title' | 'artist' | 'year';
+
+/** Filters by title or artist and sorts. 'recent' is newest saved first. */
+export function arrangeSavedAlbums(albums: SavedAlbum[], query: string, sort: SavedSort): SavedAlbum[] {
+  const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
+  const wanted = fold(query.trim());
+  const matches = wanted
+    ? albums.filter((album) => fold(`${album.title} ${album.artistName}`).includes(wanted))
+    : [...albums];
+  if (sort === 'recent') return matches.reverse();
+  if (sort === 'year') return matches.sort((a, b) => b.releaseYear - a.releaseYear || a.title.localeCompare(b.title));
+  const key = sort === 'title' ? 'title' : 'artistName';
+  return matches.sort((a, b) => a[key].localeCompare(b[key]) || a.title.localeCompare(b.title));
 }
