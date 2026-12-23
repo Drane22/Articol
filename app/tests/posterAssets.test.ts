@@ -30,4 +30,13 @@ describe('completed poster cache', () => {
     await fetchPosterFile('/failed', 'failed.png');
     expect(fetchMock).toHaveBeenCalledTimes(10);
   });
+
+  it('shares one request between a prefetch and the dialog', async () => {
+    const fetchMock = vi.fn(async () => new Response('jpg', { headers: { 'Content-Type': 'image/jpeg' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { fetchPosterFile, prefetchPoster } = await import('../src/lib/posterAssets');
+    prefetchPoster('/poster', 'a.jpg');
+    await fetchPosterFile('/poster', 'a.jpg');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

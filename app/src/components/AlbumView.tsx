@@ -15,7 +15,8 @@ import { RecommendationLoading } from '@/components/RecommendationLoading';
 import { PaletteDepth } from '@/components/PaletteDepth';
 import { useCountry } from '@/components/CountryProvider';
 import { deezerAlbumUrl, getStorefront, storeUrlForStorefront } from '@/lib/storefronts';
-import { getAbsoluteUrl, getAlbumPortraitShareImagePath, getAlbumSharePath } from '@/lib/share';
+import { prefetchPoster } from '@/lib/posterAssets';
+import { getAbsoluteUrl, getAlbumPortraitShareImagePath, getAlbumShareFilename, getAlbumSharePath } from '@/lib/share';
 import { DEFAULT_PALETTE_DISPLAY_LIMIT, limitPalette, type PaletteDisplayLimit } from '@/lib/palette';
 import { toggleSavedAlbum, useSavedAlbums } from '@/lib/savedAlbums';
 import { recordRecentAlbum } from '@/lib/recentAlbums';
@@ -37,7 +38,8 @@ const MODES: Array<{ id: SearchMode; label: string; hint: string }> = [
 
 const EXPLICITNESS: Record<string, string> = { explicit: 'Explicit', cleaned: 'Clean version', notExplicit: 'Not explicit' };
 
-const ShareCardModal = dynamic(() => import('@/components/ShareCardModal').then(module => module.ShareCardModal));
+const loadShareCardModal = () => import('@/components/ShareCardModal').then(module => module.ShareCardModal);
+const ShareCardModal = dynamic(loadShareCardModal);
 const WhyMatchModal = dynamic(() => import('@/components/WhyMatchModal').then(module => module.WhyMatchModal));
 const ArtworkFocusModal = dynamic(() => import('@/components/ArtworkFocusModal').then(module => module.ArtworkFocusModal));
 
@@ -67,12 +69,10 @@ export function AlbumSkeleton() {
   );
 }
 
-/** The album page. The server passes the album; when the catalog was
- * unreachable it passes null, and the page loads the album itself. */
-export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Album | null }) {
+/** The album page. The server passes the album. */
+export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Album }) {
   const { country } = useCountry();
 
-  const [catalogAlbum, setCatalogAlbum] = useState<Album | null>(initialAlbum);
   const [recommendationTiers, setRecommendationTiers] = useState<RecommendationTiers>(EMPTY_TIERS);
   const [mode, setMode] = useState<SearchMode>('art_style');
   const [isLoadingRecs, setIsLoadingRecs] = useState(true);
@@ -80,7 +80,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   const [recommendationRetry, setRecommendationRetry] = useState(0);
   const [selectedWhyMatch, setSelectedWhyMatch] = useState<SimilarityResult | null>(null);
   const savedAlbums = useSavedAlbums();
-  const isSaved = savedAlbums.some((saved) => saved.itunesCollectionId === catalogAlbum?.itunesCollectionId);
+  const isSaved = savedAlbums.some((saved) => saved.itunesCollectionId === initialAlbum.itunesCollectionId);
   const [isArtworkFocused, setIsArtworkFocused] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [shareOrigin, setShareOrigin] = useState('');
@@ -91,11 +91,11 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   const [backLink, setBackLink] = useState({ href: '/', label: 'Back to search' });
 
   // The storefront only changes the store link, so switching it needs no request.
-  const album = useMemo<Album | null>(() => catalogAlbum && {
-    ...catalogAlbum,
+  const album = useMemo<Album>(() => ({
+    ...initialAlbum,
     country,
-    storeUrl: storeUrlForStorefront(catalogAlbum.storeUrl, country),
-  }, [catalogAlbum, country]);
+    storeUrl: storeUrlForStorefront(initialAlbum.storeUrl, country),
+  }), [initialAlbum, country]);
 
   useEffect(() => {
     setShareOrigin(window.location.origin);
@@ -103,8 +103,8 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   }, []);
 
   useEffect(() => {
-    if (catalogAlbum) recordRecentAlbum(catalogAlbum);
-  }, [catalogAlbum]);
+    recordRecentAlbum(initialAlbum);
+  }, [initialAlbum]);
 
   useEffect(() => {
     if (!copiedShare) return;
@@ -127,7 +127,6 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
         const data = await response.json();
         if (!response.ok || !data.tiers) throw new Error(data.error || `HTTP ${response.status}`);
         setRecommendationTiers(data.tiers);
-        setCatalogAlbum((current) => current ?? data.queryAlbum ?? null);
         setIsLoadingRecs(false);
       })
       .catch((error) => {
@@ -148,7 +147,6 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
       : 'Albums connected by artist, genre/style, and release-era evidence. Artwork is shown for context.';
 
   const toggleSave = () => {
-    if (!album) return;
     toggleSavedAlbum(album);
   };
 
@@ -159,6 +157,12 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
 
   const handleShare = () => {
     setIsShareOpen(true);
+  };
+
+  // Reaching for the button is enough to start loading the dialog and card.
+  const prepareShare = () => {
+    void loadShareCardModal();
+    prefetchPoster(portraitImageUrl, getAlbumShareFilename(album.title, album.artistName));
   };
 
   const handleCopyShare = useCallback(async (): Promise<boolean> => {
@@ -172,20 +176,9 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   };
 
   // Ambient palette wash color from dominant palette
-  const palette = album?.dominantPalette?.slice(0, 3).map((color) => color.hex) || ['#1a1a1a'];
+  const palette = album.dominantPalette?.slice(0, 3).map((color) => color.hex) || ['#1a1a1a'];
   const ambientBackground = `radial-gradient(ellipse at 18% 0%, ${palette[0]} 0%, transparent 52%), radial-gradient(ellipse at 82% 12%, ${palette[1] || palette[0]} 0%, transparent 48%), radial-gradient(ellipse at 50% 24%, ${palette[2] || palette[0]} 0%, transparent 60%)`;
-  const albumStorefront = getStorefront(album?.country);
-
-  if (!album) {
-    if (isLoadingRecs) return <AlbumSkeleton />;
-    return (
-      <div className="max-w-7xl mx-auto px-4 py-24 text-center space-y-4" role="alert">
-        <h1 className="text-2xl font-serif">This album could not be loaded</h1>
-        <p className="text-sm text-[var(--text-muted)]">The catalog is not answering right now.</p>
-        <button type="button" onClick={() => setRecommendationRetry((value) => value + 1)} className="premium-button premium-button--secondary">Try again</button>
-      </div>
-    );
-  }
+  const albumStorefront = getStorefront(album.country);
 
   const deezerUrl = deezerAlbumUrl(album.itunesCollectionId);
   const visiblePalette = limitPalette(album.dominantPalette, paletteDisplayLimit);
@@ -328,13 +321,13 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-3 pt-2 sm:flex sm:flex-wrap">
               {album.storeUrl && (
                 <a
                   href={album.storeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
+                  className="col-span-2 inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
                 >
                   <Music className="w-4 h-4" />
                   <span>View on Apple Music</span>
@@ -346,7 +339,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                   href={deezerUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
+                  className="col-span-2 inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg bg-[var(--accent-editorial)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity text-xs font-semibold shadow-md"
                 >
                   <Music className="w-4 h-4" />
                   <span>View on Deezer</span>
@@ -365,16 +358,18 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                 }`}
               >
                 {isSaved ? <Check className="w-4 h-4 theme-success" /> : <Bookmark className="w-4 h-4" />}
-                <span>{isSaved ? 'Saved to collection' : 'Save artwork'}</span>
+                <span>{isSaved ? 'Saved' : 'Save artwork'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleShare}
+                onPointerEnter={prepareShare}
+                onFocus={prepareShare}
                 className="inline-flex w-full sm:w-auto justify-center items-center space-x-2 px-4 py-3 rounded-lg border border-[var(--border-color)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)] transition-colors text-xs font-medium"
               >
-                {copiedShare ? <Check className="w-4 h-4 theme-success" /> : <Share2 className="w-4 h-4" />}
-                <span>{copiedShare ? 'Link copied!' : 'Share cover'}</span>
+                <Share2 className="w-4 h-4" />
+                <span>Share</span>
               </button>
             </div>
 
@@ -455,7 +450,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
           </section>
 
         {/* Modal for "Why this match" explanation */}
-        {selectedWhyMatch && album && (
+        {selectedWhyMatch && (
           <WhyMatchModal
             queryAlbum={album}
             result={selectedWhyMatch}
@@ -464,14 +459,13 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
           />
         )}
 
-        {isArtworkFocused && album && (
+        {isArtworkFocused && (
           <ArtworkFocusModal album={album} onClose={() => setIsArtworkFocused(false)} />
         )}
 
-        {isShareOpen && album && (
+        {isShareOpen && (
           <ShareCardModal
             album={album}
-            shareUrl={shareUrl}
             portraitImageUrl={portraitImageUrl}
             copied={copiedShare}
             onCopyLink={handleCopyShare}

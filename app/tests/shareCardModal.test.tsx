@@ -8,6 +8,7 @@ const album = {
   id: '123',
   title: 'Test Record',
   artistName: 'Test Artist',
+  artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music/cover/600x600bb.jpg',
   country: 'PH',
   releaseYear: 2026,
   dominantPalette: [
@@ -16,27 +17,33 @@ const album = {
   ],
 } as Album;
 
-describe('ShareCardModal', () => {
-  it('starts with a palette-colored loader inside the compact artwork dialog', () => {
-    const markup = renderToStaticMarkup(
-      <ShareCardModal
-        album={album}
-        shareUrl="https://articol.example/album/123"
-        portraitImageUrl="/album/123/share-image?country=PH"
-        copied={false}
-        onCopyLink={async () => true}
-        onClose={() => undefined}
-      />,
-    );
+const markup = renderToStaticMarkup(
+  <ShareCardModal
+    album={album}
+    portraitImageUrl="/album/123/share-image?country=PH"
+    copied={false}
+    onCopyLink={async () => true}
+    onClose={() => undefined}
+  />,
+);
 
-    expect(markup).toContain('Preparing the original cover.');
-    expect(markup).toContain('Share artwork');
-    expect(markup).toContain('Test Record');
+describe('ShareCardModal', () => {
+  it('shows the card before the finished image arrives', () => {
+    expect(markup).toContain('class="share-card"');
+    expect(markup).toContain('cover/600x600bb.jpg');
     expect(markup).toContain('Test Artist');
-    expect(markup).not.toContain('Share studio');
-    expect(markup).not.toContain('Two ways to share');
-    expect(markup).not.toContain('Instagram-ready image');
     expect(markup).toContain('background-color:#071e22');
     expect(markup).toContain('background-color:#f4c095');
+  });
+
+  it('offers the cover and the five art styles in one choice', () => {
+    expect(markup.match(/type="radio"/g)).toHaveLength(6);
+    expect(markup.match(/checked=""/g)).toHaveLength(1);
+  });
+
+  it('waits for the image before sharing it, but not to copy the link', () => {
+    const disabled = [...markup.matchAll(/<button([^>]*)>(?:(?!<\/button>).)*?<span[^>]*>([^<]+)<\/span><\/button>/g)]
+      .map(([, attributes, label]) => [label, attributes.includes('disabled')]);
+    expect(disabled).toEqual([['Share image', true], ['Download', true], ['Copy link', false]]);
   });
 });

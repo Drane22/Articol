@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { acquirePageScrollLock } from '@/lib/pageScrollLock';
 
 const FOCUSABLE_SELECTOR = [
@@ -96,7 +97,7 @@ export function DialogFrame({
     };
   }, [requestClose]);
 
-  return (
+  const dialog = (
     <div
       className={`share-dialog-backdrop${isClosing ? ' is-closing' : ''}`}
       role="dialog"
@@ -117,4 +118,8 @@ export function DialogFrame({
       </div>
     </div>
   );
+
+  // <main> has its own stacking layer, below the site header. In <body> the
+  // dialog can rise above both.
+  return typeof document === 'undefined' ? dialog : createPortal(dialog, document.body);
 }
