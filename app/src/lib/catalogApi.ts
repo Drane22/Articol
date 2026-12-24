@@ -9,6 +9,11 @@ export const CATALOG_CACHE_HEADERS = {
   'Cache-Control': 'public, max-age=300, s-maxage=86400, stale-while-revalidate=604800',
 };
 
+/** Search also covers new releases, so it is refreshed more often. */
+export const SEARCH_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=300, s-maxage=21600, stale-while-revalidate=86400',
+};
+
 /** Featured covers rotate, so they are cached briefly. */
 export const ROTATING_CACHE_HEADERS = {
   'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
@@ -30,6 +35,7 @@ export function publicAlbum(album: Album, storefront: string): Album {
     country: storefront,
     storeUrl: storeUrlForStorefront(album.storeUrl, storefront),
     perceptualHash: undefined,
+    embedding: undefined,
   };
 }
 

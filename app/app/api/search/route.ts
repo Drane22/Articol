@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MAX_SEARCH_RESULTS } from '@/lib/db';
-import { searchAlbums } from '@/lib/albumSearch';
-import { catalogErrorResponse, CATALOG_CACHE_HEADERS } from '@/lib/catalogApi';
+import { searchAllAlbums } from '@/lib/albumSearch';
+import { catalogErrorResponse, SEARCH_CACHE_HEADERS } from '@/lib/catalogApi';
 import type { SearchScope } from '@/lib/types';
 
-/** Catalog search (no live iTunes search: every result has an album page). */
+/** Searches the catalog and, for albums it does not hold, Deezer. */
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const query = searchParams.get('q') || '';
@@ -22,8 +22,8 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const results = await searchAlbums({ query, scope, limit });
-    return NextResponse.json({ results, scope }, { headers: CATALOG_CACHE_HEADERS });
+    const { results, complete } = await searchAllAlbums({ query, scope, limit });
+    return NextResponse.json({ results, scope }, { headers: complete ? SEARCH_CACHE_HEADERS : { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return catalogErrorResponse('/api/search', error);
   }

@@ -181,7 +181,7 @@ export default function HomePage() {
               <p className="text-sm">No albums found matching “{query.trim()}”</p>
               <p className="text-xs">
                 {scope === 'all'
-                  ? 'The catalog holds well-known albums only. Try the artist’s name, or browse the covers.'
+                  ? 'Check the spelling, try the artist’s name, or browse the covers. Singles are not listed.'
                   : 'This search looks at one field only.'}
               </p>
               <div className="pt-3">

@@ -1,4 +1,5 @@
-import { findSearchCandidates, MAX_SEARCH_RESULTS } from './db';
+import { findCatalogDeezerIds, findSearchCandidates, MAX_SEARCH_RESULTS } from './db';
+import { searchDeezerAlbums } from './deezer';
 import type { AlbumSummary, SearchScope } from './types';
 
 /** Rows fetched from the database before the scope check narrows them. */
@@ -82,4 +83,54 @@ export async function searchAlbums(request: AlbumSearchRequest): Promise<AlbumSu
   const exact = candidates.filter((album) => matchesSearchScope(album, query, request.scope));
   if (request.scope === 'all' && exact.length === 0) return candidates.slice(0, limit);
   return exact.slice(0, limit);
+}
+
+const releaseKey = (album: SearchableAlbum): string => `${normalizeSearchText(album.artistName)}|${normalizeSearchText(album.title)}`;
+
+/** Results of both sources: albums titled exactly as typed (unless that is an
+ * artist's name), then the catalog, then Deezer, which always keeps a third of
+ * the places. */
+export function mergeSearchResults(catalog: AlbumSummary[], live: AlbumSummary[], query: string, limit: number): AlbumSummary[] {
+  const seen = new Set(catalog.map(releaseKey));
+  const added = live.filter((album) => {
+    const key = releaseKey(album);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const liveShown = Math.min(added.length, Math.max(Math.ceil(limit / 3), limit - catalog.length));
+  const merged = [...catalog.slice(0, limit - liveShown), ...added.slice(0, liveShown)];
+  const wanted = normalizeSearchText(query);
+  // "radiohead" asks for the band, not for a stranger's album of that name.
+  if (merged.some((album) => normalizeSearchText(album.artistName) === wanted)) return merged;
+  const isExactTitle = (album: AlbumSummary) => normalizeSearchText(album.title) === wanted;
+  return [...merged.filter(isExactTitle), ...merged.filter((album) => !isExactTitle(album))];
+}
+
+/**
+ * Catalog search plus Deezer's. Deezer failing or being slow only leaves its
+ * albums out; `complete` is then false, so the answer is not cached.
+ */
+export async function searchAllAlbums(request: AlbumSearchRequest): Promise<{ results: AlbumSummary[]; complete: boolean }> {
+  const query = request.query.trim().slice(0, 200);
+  // One letter matches everything; wait for more before asking Deezer.
+  const askDeezer = normalizeSearchText(query).length >= 2;
+  let complete = true;
+  const [catalog, found] = await Promise.all([
+    searchAlbums(request),
+    askDeezer
+      ? searchDeezerAlbums(query).catch((error) => {
+        console.warn('Deezer search failed:', error);
+        complete = false;
+        return [];
+      })
+      : [],
+  ]);
+  let live = found;
+  // Deezer forgives typos, so keep its other matches when nothing fits exactly.
+  const exact = found.filter((album) => matchesSearchScope(album, query, request.scope));
+  if (exact.length || request.scope !== 'all' || catalog.some((album) => matchesSearchScope(album, query, 'all'))) live = exact;
+  const known = await findCatalogDeezerIds(live.map((album) => -album.itunesCollectionId));
+  live = live.filter((album) => !known.has(-album.itunesCollectionId));
+  return { results: mergeSearchResults(catalog, live, query, request.limit), complete };
 }
