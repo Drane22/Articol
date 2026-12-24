@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import sharp from 'sharp';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { loadCatalog, openPglite, searchText, vectorLiteral } from '../pipeline/stages/load.mjs';
 import {
   buildDiscoverQuery,
+  decodeHalfvec,
   discoverAlbums,
   exploreColorId,
   getCatalogAlbum,
@@ -12,12 +14,14 @@ import {
   getRecommendations,
   setCatalogQuery,
 } from '../src/lib/db';
-import { normalizeSearchText, searchAlbums } from '../src/lib/albumSearch';
+import { mergeSearchResults, normalizeSearchText, searchAlbums } from '../src/lib/albumSearch';
 import { EXPLORE_GENRES, EXPLORE_TONES } from '../src/lib/exploreFilters';
 import { deezerAlbumUrl, storeUrlForStorefront } from '../src/lib/storefronts';
 import { GET as getAlbumRoute } from '../app/api/albums/[id]/route';
 import { GET as getSimilarRoute } from '../app/api/albums/[id]/similar/route';
 import { GET as getDiscoverRoute } from '../app/api/discover/route';
+import { clearLiveAlbums, findAlbum } from '../src/lib/liveAlbums';
+import { GET as getSearchRoute } from '../app/api/search/route';
 import { GET as getRandomRoute } from '../app/api/random/route';
 
 type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; exec: (text: string) => Promise<unknown>; close: () => Promise<void> };
@@ -262,5 +266,111 @@ describe('catalog routes', () => {
     expect(body.albums.map((album: { title: string }) => album.title)).toEqual(['Bookends', 'In Rainbows']);
     expect(body.nextOffset).toBe(2);
     expect(body.albums[0].visualFeatures).toBeUndefined();
+  });
+});
+
+describe('albums outside the catalog', () => {
+  const row = (id: number, title: string, artist: string, extra = {}) => ({
+    id, title, record_type: 'album', cover_xl: `https://cdn-images.dzcdn.net/images/cover/${id}/1000x1000-000000-80-0-0.jpg`,
+    artist: { id: 5, name: artist }, ...extra,
+  });
+  let cover: Buffer;
+  let deezerDown = false;
+  let calls: string[] = [];
+
+  beforeAll(async () => {
+    cover = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#d05020' } }).jpeg().toBuffer();
+  });
+  beforeEach(() => {
+    deezerDown = false;
+    calls = [];
+    clearLiveAlbums();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', async (input: string) => {
+      const url = new URL(input);
+      calls.push(url.pathname);
+      if (deezerDown) return Response.json({ error: { code: 4, message: 'Quota limit exceeded' } });
+      if (url.hostname === 'cdn-images.dzcdn.net') return new Response(new Uint8Array(cover));
+      if (url.pathname === '/search/album') {
+        return Response.json({ data: [
+          row(9001, 'Wall of Eyes', 'Radiohead'),
+          row(9001 + 1, 'Wall of Eyes', 'Radiohead'),
+          row(9003, 'Radiohead Single', 'Radiohead', { record_type: 'single' }),
+          row(9004, 'Tribute to Radiohead', 'Players'),
+          row(1101, 'In Rainbows (Disc 1)', 'Radiohead'),
+          row(9005, 'OK Computer', 'Radiohead'),
+          row(9006, 'Something Else', 'Nobody'),
+        ] });
+      }
+      if (url.pathname === '/album/9001') {
+        return Response.json(row(9001, 'Wall of Eyes', 'Radiohead', {
+          genres: { data: [{ name: 'Alternative' }] }, release_date: '2010-01-26', nb_tracks: 8, label: 'XL', explicit_lyrics: false,
+        }));
+      }
+      if (url.pathname === '/artist/5/related') return Response.json({ data: [{ name: 'Beyoncé' }] });
+      return Response.json({ error: { code: 800, message: 'no data' } });
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('adds what the catalog lacks: no singles, tributes, repeats or known albums', async () => {
+    const response = await getSearchRoute(request('/api/search?q=radiohead'));
+    const { results } = await response.json();
+    expect(results.map((album: { id: string }) => album.id)).toEqual(['101', '102', '-9001']);
+    expect(results[2].artworkUrl).toContain('/600x600-');
+    expect(response.headers.get('cache-control')).toContain('s-maxage');
+  });
+
+  it('still answers from the catalog when Deezer fails, without caching it', async () => {
+    deezerDown = true;
+    const response = await getSearchRoute(request('/api/search?q=radiohead'));
+    expect((await response.json()).results).toHaveLength(2);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('puts an exact title first and keeps places for new albums', () => {
+    const album = (id: number, title: string) => ({ id: String(id), itunesCollectionId: id, title, artistName: 'A', genre: '', releaseYear: 0, artworkUrl: '', artworkSource: '', dominantPalette: [] });
+    const catalog = Array.from({ length: 9 }, (_, index) => album(index + 1, `Lux ${index}`));
+    const merged = mergeSearchResults(catalog, [album(-1, 'LUX'), album(-2, 'Lux Live')], 'lux', 6);
+    expect(merged.map(({ id }) => id)).toEqual(['-1', '1', '2', '3', '4', '-2']);
+    // An artist's name is not a title search.
+    const band = mergeSearchResults([{ ...album(1, 'Blue'), artistName: 'Lux' }], [album(-1, 'Lux')], 'lux', 6);
+    expect(band.map(({ id }) => id)).toEqual(['1', '-1']);
+  });
+
+  it('opens a live album with its cover analysed, and keeps the vector private', async () => {
+    const response = await getAlbumRoute(request('/api/albums/-9001'), routeParams('-9001'));
+    const { album } = await response.json();
+    expect(album).toMatchObject({ id: '-9001', title: 'Wall of Eyes', releaseYear: 2010, label: 'XL', trackCount: 8 });
+    expect(album.dominantPalette.length).toBeGreaterThan(0);
+    expect(album.embedding).toBeUndefined();
+  });
+
+  it('ranks catalog albums for a live album', async () => {
+    const response = await getSimilarRoute(request('/api/albums/-9001/similar'), routeParams('-9001'));
+    const { tiers } = await response.json();
+    const music = tiers.music_relation.map((item: { album: { id: string } }) => item.album.id);
+    expect(music).toEqual(expect.arrayContaining(['101', '102', '103']));
+    for (const item of [...tiers.art_style, ...tiers.balanced, ...tiers.music_relation]) expect(item.album.embedding).toBeUndefined();
+  });
+
+  it('returns the catalog album for its Deezer id, and 404s for unknown ids', async () => {
+    expect((await findAlbum(-1101))?.id).toBe('101');
+    expect(calls).toEqual([]);
+    expect((await getAlbumRoute(request('/api/albums/-777'), routeParams('-777'))).status).toBe(404);
+  });
+
+  it('does not mistake a Deezer failure for a missing album', async () => {
+    deezerDown = true;
+    expect((await getAlbumRoute(request('/api/albums/-9001'), routeParams('-9001'))).status).toBe(500);
+  });
+
+  it('decodes binary halfvec values', async () => {
+    const { rows } = await db.query("SELECT encode(halfvec_send('[1,-0.5,0,0.25]'::halfvec), 'base64') AS v");
+    expect(decodeHalfvec(String(rows[0].v))).toEqual([1, -0.5, 0, 0.25]);
   });
 });
