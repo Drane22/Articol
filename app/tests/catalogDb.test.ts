@@ -328,7 +328,9 @@ describe('albums outside the catalog', () => {
   it('still answers from the catalog when Deezer fails, without caching it', async () => {
     deezerDown = true;
     const response = await getSearchRoute(request('/api/search?q=radiohead'));
-    expect((await response.json()).results).toHaveLength(2);
+    const body = await response.json();
+    expect(body.results).toHaveLength(2);
+    expect(body.complete).toBe(false);
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 

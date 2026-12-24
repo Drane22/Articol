@@ -9,6 +9,14 @@ export const SEARCH_SCOPES: ReadonlyArray<{ value: SearchScope; label: string }>
   { value: 'artist', label: 'Artist' },
 ];
 
+/** The home page showing a search. */
+export function searchPath(query: string, scope: SearchScope): string {
+  if (!query) return '/';
+  const params = new URLSearchParams({ q: query });
+  if (scope !== 'all') params.set('scope', scope);
+  return `/?${params}`;
+}
+
 export const SEARCH_ERROR = 'Search is unavailable right now. Please try again.';
 const SEARCH_DELAY_MS = 250;
 
@@ -16,6 +24,8 @@ interface SearchOutcome {
   key: string;
   results: AlbumSummary[];
   failed: boolean;
+  /** Deezer did not answer, so only the catalog was searched. */
+  isPartial: boolean;
 }
 
 /** The last answer, so that returning to a search shows it at once. */
@@ -51,12 +61,12 @@ export function useAlbumSearch({ query, scope, limit, enabled = true }: AlbumSea
         if (!response.ok) throw new Error(`Search failed: HTTP ${response.status}`);
         const data = await response.json();
         if (controller.signal.aborted) return;
-        lastOutcome = { key, results: data.results || [], failed: false };
+        lastOutcome = { key, results: data.results || [], failed: false, isPartial: data.complete === false };
         setOutcome(lastOutcome);
       } catch (error) {
         if (controller.signal.aborted) return;
         console.error('Search error:', error);
-        setOutcome({ key, results: [], failed: true });
+        setOutcome({ key, results: [], failed: true, isPartial: false });
       }
     }, SEARCH_DELAY_MS);
     return () => {
@@ -66,5 +76,5 @@ export function useAlbumSearch({ query, scope, limit, enabled = true }: AlbumSea
   }, [isLoading, key]);
 
   const retry = useCallback(() => setOutcome(null), []);
-  return { results: current?.results ?? [], isLoading, error: current?.failed ? SEARCH_ERROR : null, retry };
+  return { results: current?.results ?? [], isLoading, error: current?.failed ? SEARCH_ERROR : null, isPartial: current?.isPartial ?? false, retry };
 }

@@ -3,12 +3,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Compass, Bookmark, Sun, Moon, Globe, Search, X, Loader2, ChevronDown } from 'lucide-react';
+import { Compass, Bookmark, Sun, Moon, Globe, Search, X, Loader2, ChevronDown, ArrowRight } from 'lucide-react';
 import type { AlbumSummary, SearchScope } from '../lib/types';
-import { SEARCH_SCOPES, useAlbumSearch } from '../lib/useAlbumSearch';
+import { SEARCH_SCOPES, searchPath, useAlbumSearch } from '../lib/useAlbumSearch';
 import { CoverArtwork } from './CoverArtwork';
 import { STOREFRONTS, useCountry } from './CountryProvider';
 
+const PANEL_RESULTS = 8;
 const RESULT_ID = 'global-search-result-';
 
 function storedTheme(): 'dark' | 'light' | null {
@@ -36,10 +37,10 @@ export const Header: React.FC = () => {
   const headerRef = useRef<HTMLElement>(null);
   const searchContainerRef = useRef<HTMLElement>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
-  const { results: searchResults, isLoading: isSearching, error: searchError } = useAlbumSearch({
+  const { results: searchResults, isLoading: isSearching, error: searchError, isPartial } = useAlbumSearch({
     query: searchQuery,
     scope: searchScope,
-    limit: 8,
+    limit: PANEL_RESULTS,
     enabled: isSearchOpen && pathname !== '/',
   });
   // Arrow keys move through the results; -1 is the input itself.
@@ -163,6 +164,8 @@ export const Header: React.FC = () => {
     if (event.key === 'Enter') {
       const album = searchResults[Math.max(0, activeResult)];
       if (album) handleSearchResultSelect(album);
+      // Enter before the answer arrives: show it on the search page.
+      else if (isSearching) router.push(searchPath(searchQuery.trim(), searchScope));
       return;
     }
     if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || !searchResults.length) return;
@@ -266,14 +269,16 @@ export const Header: React.FC = () => {
                   ))}
                 </div>
 
-                <div tabIndex={-1} className="max-h-[min(24rem,calc(100dvh-var(--app-header-height)-8.5rem))] overflow-y-auto overscroll-contain">
+                <div tabIndex={-1} className="max-h-[min(24rem,calc(100dvh-var(--app-header-height)-11.5rem))] overflow-y-auto overscroll-contain">
                   {!searchQuery.trim() && <p className="px-4 py-4 text-xs text-[var(--text-muted)]">Type an album or artist name.</p>}
                   {isSearching && <p className="px-4 py-4 text-xs text-[var(--text-muted)]" role="status">Finding records...</p>}
                   {!isSearching && searchError && (
                     <p className="px-4 py-4 text-xs theme-danger" role="alert">{searchError}</p>
                   )}
                   {!isSearching && !searchError && searchQuery.trim() && searchResults.length === 0 && (
-                    <p className="px-4 py-4 text-xs text-[var(--text-muted)]">No albums or artists found.</p>
+                    <p className="px-4 py-4 text-xs text-[var(--text-muted)]">
+                      {isPartial ? 'Newer albums could not be searched just now. Please try again later.' : 'No albums or artists found.'}
+                    </p>
                   )}
                   <div id="global-search-results" role="listbox" aria-label="Albums">
                   {searchResults.map((album, index) => (
@@ -297,6 +302,15 @@ export const Header: React.FC = () => {
                   ))}
                   </div>
                 </div>
+                {searchResults.length === PANEL_RESULTS && (
+                  <Link
+                    href={searchPath(searchQuery.trim(), searchScope)}
+                    className="flex min-h-12 items-center justify-between gap-3 border-t border-[var(--border-color)] px-4 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-soft)]"
+                  >
+                    See all results
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                )}
               </div>
             )}
           </div>

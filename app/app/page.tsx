@@ -10,7 +10,7 @@ import { SurpriseButton } from '@/components/SurpriseButton';
 import { rememberBrowse, useScrollReturn } from '@/lib/browseReturn';
 import { clearRecentAlbums, useRecentAlbums } from '@/lib/recentAlbums';
 import type { AlbumSummary, SearchScope } from '@/lib/types';
-import { SEARCH_SCOPES, useAlbumSearch } from '@/lib/useAlbumSearch';
+import { SEARCH_SCOPES, searchPath, useAlbumSearch } from '@/lib/useAlbumSearch';
 
 const RECENT_SHOWN = 6;
 
@@ -28,17 +28,10 @@ function SearchUrlReader({ onChange }: { onChange: (query: string, scope: Search
   return null;
 }
 
-function homePath(query: string, scope: SearchScope): string {
-  if (!query) return '/';
-  const params = new URLSearchParams({ q: query });
-  if (scope !== 'all') params.set('scope', scope);
-  return `/?${params}`;
-}
-
 export default function HomePage() {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
-  const { results, isLoading, error, retry } = useAlbumSearch({ query, scope, limit: 50 });
+  const { results, isLoading, error, isPartial, retry } = useAlbumSearch({ query, scope, limit: 50 });
   const hasQuery = query.trim().length > 0;
 
   // The search lives in the URL, so it survives a reload, the back button and
@@ -48,7 +41,7 @@ export default function HomePage() {
   const urlPath = useRef<string | null>(null);
   const readUrl = useCallback((urlQuery: string, urlScope: SearchScope) => {
     setIsUrlRead(true);
-    const path = homePath(urlQuery, urlScope);
+    const path = searchPath(urlQuery, urlScope);
     if (path === urlPath.current) return;
     const isFirstRead = urlPath.current === null;
     urlPath.current = path;
@@ -60,7 +53,7 @@ export default function HomePage() {
   }, []);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const path = homePath(query.trim(), scope);
+      const path = searchPath(query.trim(), scope);
       if (urlPath.current === null || path === urlPath.current) return;
       urlPath.current = path;
       rememberBrowse(path);
@@ -168,6 +161,13 @@ export default function HomePage() {
                 : error ? '' : `${results.length} ${results.length === 1 ? 'album' : 'albums'} found`}
             </span>
           </div>
+
+          {isPartial && (
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-1.5 text-xs text-[var(--text-muted)]" role="status">
+              <span>Newer albums could not be searched just now.</span>
+              <button type="button" onClick={retry} className="min-h-11 shrink-0 font-semibold text-[var(--text-primary)] underline underline-offset-4">Try again</button>
+            </div>
+          )}
 
           {isLoading ? (
             <CardSkeletonGrid count={6} />

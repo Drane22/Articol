@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { results, complete } = await searchAllAlbums({ query, scope, limit });
-    return NextResponse.json({ results, scope }, { headers: complete ? SEARCH_CACHE_HEADERS : { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ results, scope, complete }, { headers: complete ? SEARCH_CACHE_HEADERS : { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return catalogErrorResponse('/api/search', error);
   }
