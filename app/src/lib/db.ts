@@ -21,8 +21,8 @@ import { generateMatchExplanation } from './visualEngine';
  * read-only role (never the owner role the loader uses). For local work it can
  * be `pglite:<data dir>`, a PGlite copy made by `--stages=load --db=pglite`.
  *
- * Every query lists its columns: the 512-d `descriptor` and `clip_embedding`
- * vectors are never read at runtime.
+ * Every query lists its columns: the 512-d vectors are large. `clip_embedding`
+ * is never read at runtime, `descriptor` only by `findLiveCandidates`.
  */
 
 export type CatalogRow = Record<string, unknown>;
@@ -208,6 +208,19 @@ export async function getCatalogAlbum(id: number): Promise<Album | null> {
   });
 }
 
+/** The catalog album with this Deezer id, whatever its public id. */
+export async function getCatalogAlbumByDeezerId(deezerId: number): Promise<Album | null> {
+  const rows = await query(`SELECT ${ALBUM_COLUMNS} FROM catalog.albums a WHERE a.deezer_id = $1`, [deezerId]);
+  return rows[0] ? mapCatalogAlbum(rows[0]) : null;
+}
+
+/** Which of these Deezer ids the catalog already holds. */
+export async function findCatalogDeezerIds(deezerIds: number[]): Promise<Set<number>> {
+  if (!deezerIds.length) return new Set();
+  const rows = await query('SELECT a.deezer_id FROM catalog.albums a WHERE a.deezer_id = ANY($1::bigint[])', [deezerIds]);
+  return new Set(rows.map((row) => Number(row.deezer_id)));
+}
+
 /** Albums by catalog id; ids not in the catalog are left out. */
 export async function getCatalogAlbums(ids: number[]): Promise<Map<number, Album>> {
   const unique = [...new Set(ids.filter(Number.isSafeInteger))];
@@ -309,6 +322,79 @@ export async function getRecommendations(queryAlbum: Album, limit: number = MAX_
   ])) as RecommendationTiers;
 
   return { tiers, algorithmVersion: text(rows[0].algorithm_version) };
+}
+
+// ---------------------------------------------------- albums outside the catalog
+
+/** Popular covers of the same colours that are compared by descriptor.
+ * Comparing all 15,000 takes the smallest Neon compute seconds. */
+const LIVE_COLOR_POOL = 2500;
+const LIVE_VISUAL_CANDIDATES = 120;
+const LIVE_ARTIST_CANDIDATES = 90;
+const LIVE_GENRE_CANDIDATES = 40;
+
+export interface LiveCandidateRequest {
+  descriptor: number[];
+  colorFamilies: string[];
+  artistName: string;
+  relatedArtists: string[];
+  genre: string;
+  releaseYear: number;
+}
+
+/** Decodes pgvector's binary `halfvec` (a 4-byte header, then big-endian
+ * 16-bit floats): a fifth of the size of its text form. */
+export function decodeHalfvec(base64: string): number[] {
+  const bytes = Buffer.from(base64, 'base64');
+  const values: number[] = [];
+  for (let offset = 4; offset + 1 < bytes.length; offset += 2) {
+    const bits = bytes.readUInt16BE(offset);
+    const sign = bits & 0x8000 ? -1 : 1;
+    const exponent = (bits >> 10) & 0x1f;
+    const fraction = bits & 0x3ff;
+    values.push(sign * (exponent ? 2 ** (exponent - 15) * (1 + fraction / 1024) : 2 ** -14 * (fraction / 1024)));
+  }
+  return values;
+}
+
+/**
+ * Catalog albums worth ranking against an album outside it: the nearest
+ * covers of the same colours (with their descriptor), albums by the same and
+ * related artists and, when those are few, popular albums of the same genre and
+ * years. One query.
+ */
+export async function findLiveCandidates(request: LiveCandidateRequest): Promise<Album[]> {
+  const artists = [request.artistName, ...request.relatedArtists].map((name) => name.toLowerCase().trim());
+  const genres = request.genre.split(/[^\p{L}\p{N}&]+/u).filter((word) => word.length > 2).map((word) => `%${escapeLike(word)}%`);
+  const rows = await query(
+    `WITH pool AS MATERIALIZED (
+       SELECT a.id, a.descriptor FROM catalog.albums a
+        WHERE (a.color_families && $2::text[] OR (cardinality($2::text[]) = 0 AND a.color_families = '{}'))
+          AND lower(a.artist_name) <> $3
+        ORDER BY a.popularity DESC LIMIT ${LIVE_COLOR_POOL}
+     ), near AS MATERIALIZED (
+       SELECT id FROM pool ORDER BY descriptor <=> $1::halfvec LIMIT ${LIVE_VISUAL_CANDIDATES}
+     ), kin AS (
+       SELECT id FROM (
+         SELECT a.id, a.popularity, row_number() OVER (PARTITION BY lower(a.artist_name) ORDER BY a.popularity DESC) AS n
+           FROM catalog.albums a WHERE lower(a.artist_name) = ANY($4::text[])
+       ) ranked WHERE n <= 3 ORDER BY n, popularity DESC LIMIT ${LIVE_ARTIST_CANDIDATES}
+     ), peers AS (
+       SELECT a.id FROM catalog.albums a
+        WHERE a.genre ILIKE ANY($5::text[]) AND a.release_year BETWEEN $6::int - 5 AND $6::int + 5
+        ORDER BY a.popularity DESC LIMIT greatest(0, ${LIVE_GENRE_CANDIDATES} - (SELECT count(*) FROM kin))
+     )
+     SELECT ${ALBUM_COLUMNS},
+            CASE WHEN near.id IS NOT NULL THEN encode(halfvec_send(a.descriptor), 'base64') END AS descriptor
+       FROM (SELECT id FROM near UNION SELECT id FROM kin UNION SELECT id FROM peers) wanted
+       JOIN catalog.albums a ON a.id = wanted.id
+       LEFT JOIN near ON near.id = a.id`,
+    [`[${request.descriptor.join(',')}]`, request.colorFamilies, artists[0], artists, genres, request.releaseYear],
+  );
+  return rows.map((row) => ({
+    ...mapCatalogAlbum(row),
+    embedding: row.descriptor ? decodeHalfvec(String(row.descriptor)) : undefined,
+  }));
 }
 
 // ------------------------------------------------------------------- explore
