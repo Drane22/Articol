@@ -342,6 +342,17 @@ describe('albums outside the catalog', () => {
     expect(band.map(({ id }) => id)).toEqual(['1', '-1']);
   });
 
+  it('puts Deezer first when the catalog only has look-alikes', () => {
+    const album = (id: number, title: string, artistName: string) => ({ id: String(id), itunesCollectionId: id, title, artistName, genre: '', releaseYear: 0, artworkUrl: '', artworkSource: '', dominantPalette: [] });
+    const ids = (catalog: ReturnType<typeof album>[], live: ReturnType<typeof album>[], query: string) =>
+      mergeSearchResults(catalog, live, query, 6).map(({ id }) => id);
+    // A band called Kind Of Blue is among the results too.
+    expect(ids([album(1, 'A Different Kind Of Human', 'AURORA')], [album(-1, 'Kind Of Blue', 'Miles Davis'), album(-2, 'In Sight', 'Kind Of Blue')], 'kind of blue'))
+      .toEqual(['-1', '-2', '1']);
+    // A typo: the catalog's guess is the better answer.
+    expect(ids([album(1, 'Master Of Puppets', 'Metallica')], [album(-1, 'Railway Desire', 'Metalican')], 'metalica')).toEqual(['1', '-1']);
+  });
+
   it('opens a live album with its cover analysed, and keeps the vector private', async () => {
     const response = await getAlbumRoute(request('/api/albums/-9001'), routeParams('-9001'));
     const { album } = await response.json();

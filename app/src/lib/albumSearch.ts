@@ -76,7 +76,8 @@ const releaseKey = (album: SearchableAlbum): string => `${normalizeSearchText(al
 
 /** Results of both sources: albums titled exactly as typed (unless that is an
  * artist's name), then the catalog, then Deezer, which always keeps a third of
- * the places. */
+ * the places. Deezer goes first when it has what was typed and the catalog only
+ * has look-alikes. */
 export function mergeSearchResults(catalog: AlbumSummary[], live: AlbumSummary[], query: string, limit: number): AlbumSummary[] {
   const seen = new Set(catalog.map(releaseKey));
   const added = live.filter((album) => {
@@ -85,9 +86,17 @@ export function mergeSearchResults(catalog: AlbumSummary[], live: AlbumSummary[]
     seen.add(key);
     return true;
   });
-  const liveShown = Math.min(added.length, Math.max(Math.ceil(limit / 3), limit - catalog.length));
-  const merged = [...catalog.slice(0, limit - liveShown), ...added.slice(0, liveShown)];
   const wanted = normalizeSearchText(query);
+  // The whole name has to match: "metalica" is a typo, though Deezer has a "Metalican".
+  const isNamed = (album: AlbumSummary) => [album.artistName, album.title, album.title.replace(/\([^)]*\)/g, ' ')]
+    .some((name) => normalizeSearchText(name) === wanted);
+  const liveFirst = added.some(isNamed) && !catalog.some((album) => matchesSearchScope(album, query, 'all'));
+  const liveShown = liveFirst
+    ? Math.min(added.length, limit)
+    : Math.min(added.length, Math.max(Math.ceil(limit / 3), limit - catalog.length));
+  const fromCatalog = catalog.slice(0, limit - liveShown);
+  const fromLive = added.slice(0, liveShown);
+  const merged = liveFirst ? [...fromLive, ...fromCatalog] : [...fromCatalog, ...fromLive];
   // "radiohead" asks for the band, not for a stranger's album of that name.
   if (merged.some((album) => normalizeSearchText(album.artistName) === wanted)) return merged;
   const isExactTitle = (album: AlbumSummary) => normalizeSearchText(album.title) === wanted;
