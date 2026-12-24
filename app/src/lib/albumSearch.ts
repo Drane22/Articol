@@ -1,3 +1,4 @@
+import { withoutCoverVersions } from './coverVersions';
 import { findCatalogDeezerIds, findSearchCandidates, MAX_SEARCH_RESULTS } from './db';
 import { searchDeezerAlbums } from './deezer';
 import { normalizeSearchText } from './searchText';
@@ -116,6 +117,8 @@ export async function searchAllAlbums(request: AlbumSearchRequest): Promise<{ re
   // Deezer forgives typos, so keep its other matches when nothing fits exactly.
   const exact = found.filter((album) => matchesSearchScope(album, query, request.scope));
   if (exact.length || request.scope !== 'all' || catalog.some((album) => matchesSearchScope(album, query, 'all'))) live = exact;
+  // Before the catalog's own albums go: they are the originals of many covers.
+  live = withoutCoverVersions(live, catalog, query);
   const known = await findCatalogDeezerIds(live.map((album) => -album.itunesCollectionId));
   live = live.filter((album) => !known.has(-album.itunesCollectionId));
   return { results: mergeSearchResults(catalog, live, query, request.limit), complete };

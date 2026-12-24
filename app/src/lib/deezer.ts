@@ -21,13 +21,13 @@ interface DeezerAlbumRow {
   title: string;
   cover_xl?: string | null;
   record_type?: string;
+  nb_tracks?: number;
   artist?: { id: number; name: string };
 }
 
 interface DeezerAlbumDetail extends DeezerAlbumRow {
   upc?: string;
   label?: string;
-  nb_tracks?: number;
   release_date?: string;
   explicit_lyrics?: boolean;
   genres?: { data?: Array<{ name: string }> };
@@ -72,14 +72,14 @@ function toSummary(row: DeezerAlbumRow): AlbumSummary {
 }
 
 /** Albums and EPs matching a typed query, in Deezer's order. */
-export async function searchDeezerAlbums(query: string): Promise<AlbumSummary[]> {
+export async function searchDeezerAlbums(query: string): Promise<Array<AlbumSummary & { trackCount?: number }>> {
   const params = new URLSearchParams({ q: query, limit: '50' });
   const body = await deezer<{ data?: DeezerAlbumRow[] }>(`/search/album?${params}`, SEARCH_TIMEOUT_MS);
   return (body?.data ?? [])
     .filter((row) => row.id > 0 && row.artist?.name && row.cover_xl
       && RECORD_TYPES.has(row.record_type ?? '')
       && !FILLER.test(`${row.title} ${row.artist.name}`))
-    .map(toSummary);
+    .map((row) => ({ ...toSummary(row), trackCount: row.nb_tracks }));
 }
 
 /** One album's details, or null when Deezer does not have it. */
