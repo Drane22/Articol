@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { normalizeStorefront } from '@/lib/storefronts';
-import { getCatalogAlbum } from '@/lib/db';
+import { findAlbum, isLiveAlbum } from '@/lib/liveAlbums';
 import { parseCatalogId } from '@/lib/catalogApi';
 import { SITE_URL } from '@/lib/site';
 import { getAbsoluteUrl, getAlbumShareImagePath, getAlbumSharePath } from '@/lib/share';
@@ -17,13 +17,15 @@ export async function generateMetadata({
   const country = normalizeStorefront('PH');
   let title = 'Album artwork';
   let artist = 'Articol';
+  let isLive = false;
 
   try {
     const albumId = parseCatalogId(id);
-    const album = albumId === null ? null : await getCatalogAlbum(albumId);
+    const album = albumId === null ? null : await findAlbum(albumId);
     if (album) {
       title = album.title || title;
       artist = album.artistName || artist;
+      isLive = isLiveAlbum(album);
     }
   } catch {
     // Keep the page metadata valid when the catalog is unavailable.
@@ -35,6 +37,8 @@ export async function generateMetadata({
 
   return {
     title: pageTitle,
+    // Only the catalog is indexed: crawlers would otherwise wander Deezer's.
+    ...(isLive ? { robots: { index: false, follow: false } } : {}),
     // Shared links carry ?country=, so name one canonical address.
     alternates: { canonical: `/album/${encodeURIComponent(id)}` },
     description: `Study the artwork for ${pageTitle} on Articol.`,

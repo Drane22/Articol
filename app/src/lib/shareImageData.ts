@@ -1,4 +1,4 @@
-import { getCatalogAlbum } from './db';
+import { findAlbum } from './liveAlbums';
 import { normalizeStorefront } from './storefronts';
 import type { Album, VisualFeatures } from './types';
 import type { PaletteArtInputColor } from './paletteArtwork';
@@ -114,7 +114,7 @@ export async function resolvePaletteShareAlbumData(
   const collectionId = Number.parseInt(id, 10);
   let storedAlbum: Album | null = null;
   try {
-    if (Number.isFinite(collectionId)) storedAlbum = await getCatalogAlbum(collectionId);
+    if (Number.isFinite(collectionId)) storedAlbum = await findAlbum(collectionId);
   } catch {
     // Supplied palette context remains a deterministic offline fallback.
   }
@@ -142,7 +142,7 @@ export async function getShareAlbumData(id: string, country: string): Promise<Sh
   let album: Album | null = null;
 
   try {
-    if (Number.isFinite(collectionId)) album = await getCatalogAlbum(collectionId);
+    if (Number.isFinite(collectionId)) album = await findAlbum(collectionId);
   } catch {
     // The public share route stays useful when the catalog is unavailable.
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCatalogAlbum, getRecommendations, MAX_RECOMMENDATIONS, MODES } from '@/lib/db';
+import { getRecommendations, MAX_RECOMMENDATIONS, MODES } from '@/lib/db';
 import { catalogErrorResponse, CATALOG_CACHE_HEADERS, parseCatalogId, publicAlbum } from '@/lib/catalogApi';
+import { findAlbum, getLiveRecommendations, isLiveAlbum } from '@/lib/liveAlbums';
 import { normalizeStorefront } from '@/lib/storefronts';
 import type { Album, RecommendationTiers, SearchMode, SimilarityResult } from '@/lib/types';
 
@@ -9,12 +10,13 @@ const EMPTY_TIERS: RecommendationTiers = { art_style: [], balanced: [], music_re
 /** Explanations are built on the server, so the page needs only each
  * candidate's display fields and palette, not its visual features. */
 function slimResult(result: SimilarityResult): SimilarityResult {
-  const { visualFeatures: _features, perceptualHash: _hash, ...album } = result.album;
+  const { visualFeatures: _features, perceptualHash: _hash, embedding: _embedding, ...album } = result.album;
   return { ...result, album: album as Album };
 }
 
 /** Precomputed recommendations of a catalog album: one recommendation row,
- * then one read for the recommended albums. */
+ * then one read for the recommended albums. An album outside the catalog is
+ * ranked on request. */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -32,11 +34,13 @@ export async function GET(
   const country = normalizeStorefront(searchParams.get('country'));
 
   try {
-    const album = await getCatalogAlbum(albumId);
+    const album = await findAlbum(albumId);
     if (!album) {
       return NextResponse.json({ error: 'Album not found' }, { status: 404, headers: CATALOG_CACHE_HEADERS });
     }
-    const recommendations = await getRecommendations(album, limit);
+    const recommendations = isLiveAlbum(album)
+      ? await getLiveRecommendations(album, limit)
+      : await getRecommendations(album, limit);
     const stored = recommendations?.tiers ?? EMPTY_TIERS;
     const tiers = Object.fromEntries(MODES.map((each) => [each, stored[each].map(slimResult)])) as RecommendationTiers;
     return NextResponse.json(

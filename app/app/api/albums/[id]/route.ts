@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCatalogAlbum } from '@/lib/db';
+import { findAlbum } from '@/lib/liveAlbums';
 import { catalogErrorResponse, CATALOG_CACHE_HEADERS, parseCatalogId, publicAlbum } from '@/lib/catalogApi';
 import { normalizeStorefront } from '@/lib/storefronts';
 
-/** One catalog album: a single primary-key read. Albums outside the fixed
- * catalog are 404. */
+/** One album: a primary-key read, or Deezer for an album outside the catalog. */
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -17,7 +16,7 @@ export async function GET(
   const country = normalizeStorefront(request.nextUrl.searchParams.get('country'));
 
   try {
-    const album = await getCatalogAlbum(albumId);
+    const album = await findAlbum(albumId);
     if (!album) {
       return NextResponse.json({ error: 'Album not found' }, { status: 404, headers: CATALOG_CACHE_HEADERS });
     }
