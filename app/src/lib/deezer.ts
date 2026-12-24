@@ -72,7 +72,7 @@ function toSummary(row: DeezerAlbumRow): AlbumSummary {
 }
 
 /** Albums and EPs matching a typed query, in Deezer's order. */
-export async function searchDeezerAlbums(query: string): Promise<Array<AlbumSummary & { trackCount?: number }>> {
+export async function searchDeezerAlbums(query: string): Promise<AlbumSummary[]> {
   const params = new URLSearchParams({ q: query, limit: '50' });
   const body = await deezer<{ data?: DeezerAlbumRow[] }>(`/search/album?${params}`, SEARCH_TIMEOUT_MS);
   return (body?.data ?? [])

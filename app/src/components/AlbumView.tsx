@@ -18,7 +18,7 @@ import { deezerAlbumUrl, getStorefront, storeUrlForStorefront } from '@/lib/stor
 import { prefetchPoster } from '@/lib/posterAssets';
 import { getAbsoluteUrl, getAlbumPosterPath, getAlbumShareFilename, getAlbumSharePath } from '@/lib/share';
 import { DEFAULT_PALETTE_DISPLAY_LIMIT, limitPalette, type PaletteDisplayLimit } from '@/lib/palette';
-import { toggleSavedAlbum, useSavedAlbums } from '@/lib/savedAlbums';
+import { toggleSavedAlbum, updateSavedAlbum, useSavedAlbums } from '@/lib/savedAlbums';
 import { recordRecentAlbum } from '@/lib/recentAlbums';
 import { readBrowseReturn, returnToBrowse } from '@/lib/browseReturn';
 import { copyText } from '@/lib/clipboard';
@@ -37,6 +37,22 @@ const MODES: Array<{ id: SearchMode; label: string; hint: string }> = [
 ];
 
 const EXPLICITNESS: Record<string, string> = { explicit: 'Explicit', cleaned: 'Clean version', notExplicit: 'Not explicit' };
+
+/** "3 October 2025", or the year alone: 1 January stands for an unknown day. */
+function formatReleaseDate(date: string, year: number): string {
+  const parsed = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  if (!date || Number.isNaN(parsed.getTime()) || date.slice(5, 10) === '01-01') return year ? String(year) : 'Not listed';
+  return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** Labels that more than three quarters of the matches carry. */
+function findCommonReasons(matches: SimilarityResult[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const { matchReasons } of matches) {
+    for (const label of new Set(matchReasons.map((reason) => reason.label))) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count >= 4 && count > matches.length * 0.75).map(([label]) => label));
+}
 
 const loadShareCardModal = () => import('@/components/ShareCardModal').then(module => module.ShareCardModal);
 const ShareCardModal = dynamic(loadShareCardModal);
@@ -106,6 +122,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
 
   useEffect(() => {
     recordRecentAlbum(initialAlbum);
+    updateSavedAlbum(initialAlbum);
   }, [initialAlbum]);
 
   // Fetch the dialogs' code once the page has settled, so they open at once.
@@ -150,6 +167,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
   }, [id, recommendationRetry]);
 
   const recommendations = recommendationTiers[mode];
+  const commonReasons = useMemo(() => findCommonReasons(recommendations), [recommendations]);
   const recommendationHeading = mode === 'music_relation' ? 'Musically Related Albums' : 'More Like This Cover';
   const recommendationDescription = mode === 'art_style'
     ? 'Covers connected by verified color language, composition, medium, typography, and texture.'
@@ -325,8 +343,10 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                 </span>
               </div>
               <div>
-                <span className="text-[var(--text-muted)] block">Country Store</span>
-                <span className="font-semibold text-[var(--text-primary)]">{albumStorefront.label} ({album.country})</span>
+                <span className="text-[var(--text-muted)] block">{album.storeUrl ? 'Country store' : 'Released'}</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {album.storeUrl ? `${albumStorefront.label} (${album.country})` : formatReleaseDate(album.releaseDate, album.releaseYear)}
+                </span>
               </div>
             </div>
 
@@ -446,6 +466,7 @@ export function AlbumView({ id, initialAlbum }: { id: string; initialAlbum: Albu
                       album={rec.album}
                       similarity={rec}
                       mode={mode}
+                      commonReasons={commonReasons}
                       onWhyMatchClick={setSelectedWhyMatch}
                     />
                   ))}

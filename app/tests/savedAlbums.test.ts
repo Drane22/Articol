@@ -48,6 +48,27 @@ describe('saved cover store', () => {
     expect(handlers.has('storage')).toBe(false);
   });
 
+  it('fills in what a search result lacked, without moving or adding albums', async () => {
+    const bare = { ...cover, itunesCollectionId: -7, genre: '', releaseYear: 0, dominantPalette: [] };
+    let raw: string | null = JSON.stringify([bare, cover]);
+    vi.stubGlobal('window', {
+      localStorage: { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value; } },
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/albums/-8') throw new Error('offline');
+      return Response.json({ album: { ...cover, itunesCollectionId: 99, genre: 'Pop', releaseYear: 2025 } });
+    });
+    const store = await import('../src/lib/savedAlbums');
+    await store.completeSavedAlbum(-7);
+    expect(store.getSavedAlbums()).toEqual([{ ...cover, itunesCollectionId: -7, genre: 'Pop', releaseYear: 2025 }, cover]);
+    await store.completeSavedAlbum(-8);
+    store.updateSavedAlbum({ ...cover, itunesCollectionId: 5 });
+    store.updateSavedAlbum({ ...cover, dominantPalette: [] });
+    expect(store.getSavedAlbums()).toHaveLength(2);
+    expect(store.getSavedAlbums()[1]).toEqual(cover);
+  });
+
   it('ignores malformed entries and keeps one copy of each album', async () => {
     const { parseSavedAlbums } = await import('../src/lib/savedAlbums');
     expect(parseSavedAlbums('broken')).toEqual([]);

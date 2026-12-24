@@ -179,7 +179,7 @@ export interface Album {
 export type AlbumSummary = Pick<
   Album,
   'id' | 'itunesCollectionId' | 'title' | 'artistName' | 'genre' | 'releaseYear' | 'artworkUrl' | 'artworkSource' | 'dominantPalette'
->;
+> & Partial<Pick<Album, 'trackCount'>>;
 
 /** A curated Explore lens, with its first covers for the lens card. */
 export interface CatalogLens {

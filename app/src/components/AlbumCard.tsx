@@ -4,14 +4,16 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Info, Bookmark, Check, Copy } from 'lucide-react';
 import { SearchMode, SimilarityResult } from '../lib/types';
-import { SavedAlbum, toggleSavedAlbum, useSavedAlbums } from '../lib/savedAlbums';
+import { completeSavedAlbum, SavedAlbum, toggleSavedAlbum, useSavedAlbums } from '../lib/savedAlbums';
 import { copyText } from '../lib/clipboard';
 import { CoverArtwork } from './CoverArtwork';
 
 interface AlbumCardProps {
-  album: SavedAlbum;
+  album: SavedAlbum & { trackCount?: number };
   similarity?: SimilarityResult;
   mode?: SearchMode;
+  /** Reasons most cards of the grid share: they tell nothing about this one. */
+  commonReasons?: ReadonlySet<string>;
   onWhyMatchClick?: (result: SimilarityResult) => void;
 }
 
@@ -19,6 +21,7 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   album,
   similarity,
   mode,
+  commonReasons,
   onWhyMatchClick,
 }) => {
   const savedAlbums = useSavedAlbums();
@@ -27,10 +30,15 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
   const matchPercentage = similarity ? Math.round(similarity.finalScore * 100) : null;
   const scoreLabel = mode === 'music_relation' ? 'music relation' : 'visual match';
 
+  const reasons = (similarity?.matchReasons ?? []).filter((reason) => !commonReasons?.has(reason.label)).slice(0, 2);
+  const facts = [album.genre, album.releaseYear || ''].filter(Boolean);
+  // Search results from Deezer come without genre and year.
+  if (!facts.length && album.trackCount) facts.push(`${album.trackCount} ${album.trackCount === 1 ? 'track' : 'tracks'}`);
+
   const toggleSave = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    toggleSavedAlbum(album);
+    if (toggleSavedAlbum(album) && !isSaved && !album.dominantPalette?.length) void completeSavedAlbum(album.itunesCollectionId);
   };
 
   useEffect(() => {
@@ -95,13 +103,13 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
           </Link>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">{album.artistName}</p>
           <p className="truncate text-[11px] uppercase font-mono tracking-wide text-[var(--text-muted)] mt-2">
-            {[album.genre, album.releaseYear || ''].filter(Boolean).join(' · ')}
+            {facts.join(' · ')}
           </p>
         </div>
 
-        {similarity?.matchReasons?.length ? (
+        {reasons.length ? (
           <div className="flex flex-wrap gap-1">
-            {similarity.matchReasons.slice(0, 2).map((reason, index) => (
+            {reasons.map((reason, index) => (
               <span
                 key={index}
                 className="text-[11px] leading-snug px-2 py-1 rounded bg-[var(--tag-bg)] text-[var(--text-muted)]"
@@ -125,8 +133,8 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
           </button>
         ) : null}
 
-        <div className="border-t border-[var(--border-color)]/30 pt-2">
-          {album.dominantPalette?.length ? (
+        {album.dominantPalette?.length ? (
+          <div className="border-t border-[var(--border-color)]/30 pt-2">
             <div className="card-palette" role="group" aria-label="Extracted cover palette">
               <div className="card-palette__swatches">
                 {album.dominantPalette.slice(0, 5).map((color, index) => (
@@ -152,8 +160,8 @@ export const AlbumCard: React.FC<AlbumCardProps> = ({
                 )}
               </button>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
     </article>
   );

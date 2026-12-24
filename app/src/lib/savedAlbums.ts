@@ -24,6 +24,29 @@ export function toggleSavedAlbum(album: SavedAlbum): boolean {
     : [...current, toStoredAlbum(album)]);
 }
 
+/** Refreshes a saved album in its place. Search results from Deezer have no
+ * genre, year or palette; those come with the album itself. */
+export function updateSavedAlbum(album: SavedAlbum): void {
+  if (!album.dominantPalette?.length) return;
+  const current = store.get();
+  const index = current.findIndex((saved) => saved.itunesCollectionId === album.itunesCollectionId);
+  if (index < 0) return;
+  const next = toStoredAlbum(album);
+  if (JSON.stringify(next) !== JSON.stringify(current[index])) store.set(current.map((saved, i) => (i === index ? next : saved)));
+}
+
+/** Loads what a search result lacked. Saving works without it, so it may fail. */
+export async function completeSavedAlbum(id: number): Promise<void> {
+  try {
+    const response = await fetch(`/api/albums/${id}`);
+    if (!response.ok) return;
+    const { album } = await response.json();
+    updateSavedAlbum({ ...album, itunesCollectionId: id });
+  } catch {
+    // Opening the album fills it in later.
+  }
+}
+
 /** The saved list as the JSON file `importSavedAlbums` reads back. */
 export function exportSavedAlbums(albums: SavedAlbum[]): string {
   return JSON.stringify(albums, null, 2);
