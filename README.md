@@ -43,7 +43,7 @@ Recommendations are precomputed for every catalog album, 18 per mode.
 - **How it works**: `src/lib/posterScenes.ts` draws the scenes as SVG, `src/lib/posterLayout.ts` fits the type, and `src/lib/poster.tsx` rasterises them with `sharp`; `next/og` sets only the text. The CDN keeps each finished poster for a week.
 
 ### 🌐 Catalog Search & Explore
-- **Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both, joined by albums and EPs from Deezer that the catalog lacks. Their pages analyze the cover and rank catalog matches on request (without CLIP) and are not indexed by search engines. Store links follow the selected country storefront (`PH` default).
+- **Search**: Typo-tolerant search over the catalog (trigram matching), by artist, title, or both, joined by albums and EPs from Deezer that the catalog lacks, without karaoke, tributes and cover versions of another result. Their pages analyze the cover and rank catalog matches on request (without CLIP) and are not indexed by search engines. Store links follow the selected country storefront (`PH` default).
 - **Curated Visual Lenses**: 15 lenses scored offline by CLIP, such as *Quiet Minimalism*, *Analog Grain*, *Stage & Spotlight*, *Open Landscapes*, and *Flora & Fauna*. Each card previews its first covers and member count.
 - **Explore Filters**: A lens combines with the color spectrum slider, a genre family (including OPM), a tone (warm, cool, dark, light) and a decade. The selection lives in the URL (`/explore?lens=analog-grain&decade=1970`), so it can be shared. Home searches do too (`/?q=radiohead`).
 - **Surprise Me**: Opens a random album from the catalog.
